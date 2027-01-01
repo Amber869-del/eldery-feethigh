@@ -1,1166 +1,1721 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant-TW">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>銀髮活力復健站｜坐姿抬腿智能偵測</title>
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Noto Sans TC -->
+  <title>銀髮活力復健站｜高密度下肢骨架偵測與雲端同步</title>
+
+  <!-- Google Fonts: 思源黑體 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet" />
-  <!-- MediaPipe Pose & Camera Utils CDN -->
+
+  <!-- MediaPipe Pose 與攝影機工具 -->
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
 
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Noto Sans TC"', 'sans-serif'],
-          },
-          colors: {
-            warmBg: '#FAF7F2',
-            warmCard: '#FFFFFF',
-            emeraldDeep: '#14532D',
-            emeraldMain: '#166534',
-            emeraldSoft: '#DCFCE7',
-            orangeWarm: '#EA580C',
-            orangeSoft: '#FFEDD5',
-            inkDark: '#1C1917',
-          }
-        }
-      }
-    };
-  </script>
+  <!-- Firebase v10 Compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 
   <style>
-    /* 專為長輩設計的清晰排版與動畫 */
+    :root {
+      --bg-cream: #FFFDF7;
+      --card-white: #FFFFFF;
+      --border-soft: #E5E7EB;
+      --primary-teal: #0F766E;
+      --primary-teal-dark: #115E59;
+      --primary-teal-light: #CCFBF1;
+      --accent-amber: #D97706;
+      --accent-amber-bg: #FEF3C7;
+      --success-green: #15803D;
+      --success-green-bg: #DCFCE7;
+      --line-green: #06C755;
+      --line-green-dark: #05A847;
+      --cloud-blue: #0369A1;
+      --cloud-blue-bg: #E0F2FE;
+      --danger-red: #DC2626;
+      --text-main: #1F2937;
+      --text-sub: #4B5563;
+      --shadow-card: 0 6px 20px rgba(15, 118, 110, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
     body {
-      background-color: #FAF7F2;
-      color: #1C1917;
-      font-family: 'Noto Sans TC', sans-serif;
-      -webkit-tap-highlight-color: transparent;
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      background-color: var(--bg-cream);
+      color: var(--text-main);
+      line-height: 1.6;
+      font-size: 18px;
+      padding-bottom: 48px;
     }
 
-    @keyframes popCelebrate {
-      0% { transform: scale(0.75) translateY(12px); opacity: 0; }
-      50% { transform: scale(1.06) translateY(-4px); opacity: 1; }
-      100% { transform: scale(1) translateY(0); opacity: 1; }
+    body.modal-open {
+      overflow: hidden;
     }
 
-    .animate-celebrate {
-      animation: popCelebrate 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 16px;
     }
 
-    /* 鏡像顯示視訊與骨架畫布，讓長輩照鏡子般自然 */
-    .mirror-view {
-      transform: scaleX(-1);
+    .top-banner {
+      background: linear-gradient(135deg, var(--primary-teal), var(--primary-teal-dark));
+      color: #FFFFFF;
+      border-radius: 20px;
+      padding: 20px 24px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
     }
 
-    /* 自訂捲軸 */
-    ::-webkit-scrollbar {
-      width: 10px;
+    .app-title-group h1 {
+      font-size: 1.75rem;
+      font-weight: 900;
+      letter-spacing: 1px;
+      margin-bottom: 4px;
     }
-    ::-webkit-scrollbar-track {
-      background: #F3EFEA;
-      border-radius: 8px;
+
+    .app-title-group p {
+      font-size: 1.05rem;
+      opacity: 0.92;
     }
-    ::-webkit-scrollbar-thumb {
-      background: #A8A29E;
-      border-radius: 8px;
+
+    .live-clock-box {
+      background: rgba(255, 255, 255, 0.16);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-radius: 16px;
+      padding: 12px 20px;
+      text-align: right;
+      min-width: 270px;
+    }
+
+    .live-date-text {
+      font-size: 1.35rem;
+      font-weight: 900;
+      color: #FEF08A;
+    }
+
+    .live-time-text {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .midnight-alert {
+      display: none;
+      background-color: var(--accent-amber-bg);
+      border: 3px solid var(--accent-amber);
+      color: #92400E;
+      border-radius: 16px;
+      padding: 14px 20px;
+      margin-bottom: 18px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .midnight-alert.show {
+      display: flex;
+    }
+
+    .coach-banner {
+      background: #FFFBEB;
+      border: 2px solid #FCD34D;
+      border-radius: 16px;
+      padding: 14px 20px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .coach-text {
+      font-size: 1.2rem;
+      font-weight: 900;
+      color: #92400E;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.28fr 1fr;
+      gap: 20px;
+      margin-bottom: 22px;
+    }
+
+    @media (max-width: 960px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+      .live-clock-box {
+        text-align: left;
+        width: 100%;
+      }
+    }
+
+    .card {
+      background: var(--card-white);
+      border: 2px solid var(--border-soft);
+      border-radius: 22px;
+      padding: 20px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid #F3F4F6;
+    }
+
+    .card-header-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 1.35rem;
+      font-weight: 900;
+      color: var(--primary-teal-dark);
+    }
+
+    /* 鏡頭卡片放大滿版模式 */
+    .camera-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.85);
+      z-index: 998;
+      backdrop-filter: blur(4px);
+    }
+
+    .camera-backdrop.show {
+      display: block;
+    }
+
+    #cameraCard.expanded {
+      position: fixed;
+      inset: 14px;
+      z-index: 999;
+      margin: 0;
+      border-radius: 22px;
+      border: 3px solid var(--primary-teal);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    #cameraCard.expanded .camera-wrapper {
+      flex: 1;
+      aspect-ratio: auto;
+      min-height: 360px;
+    }
+
+    #cameraCard.expanded .hud-pill {
+      font-size: 1.35rem;
+      padding: 10px 18px;
+    }
+
+    .expanded-count-badge {
+      display: none;
+      background: rgba(15, 118, 110, 0.94);
+      color: #FEF08A;
+      border: 2px solid #5EEAD4;
+      padding: 10px 18px;
+      border-radius: 14px;
+      font-size: 1.4rem;
+      font-weight: 900;
+    }
+
+    #cameraCard.expanded .expanded-count-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-expand {
+      background: var(--primary-teal-light);
+      color: var(--primary-teal-dark);
+      border: 2px solid var(--primary-teal);
+      padding: 6px 12px;
+      font-size: 0.98rem;
+      font-weight: 900;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .btn-expand:hover {
+      background: var(--primary-teal);
+      color: #FFFFFF;
+    }
+
+    .camera-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #111827;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 3px solid var(--primary-teal);
+    }
+
+    #inputVideo {
+      display: none;
+    }
+
+    #outputCanvas {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .camera-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #F9FAFB;
+      text-align: center;
+      padding: 24px;
+      background: radial-gradient(circle at center, #1F2937, #111827);
+    }
+
+    .camera-placeholder.hidden {
+      display: none;
+    }
+
+    .hud-overlay {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .hud-pill {
+      background: rgba(17, 24, 39, 0.85);
+      color: #FFFFFF;
+      padding: 8px 14px;
+      border-radius: 12px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+    }
+
+    .hud-pill.active-green {
+      background: rgba(21, 128, 61, 0.94);
+      border-color: #86EFAC;
+      color: #FEF08A;
+    }
+
+    .hud-bottom-legend {
+      position: absolute;
+      bottom: 16px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .legend-chip {
+      background: rgba(17, 24, 39, 0.78);
+      color: #E5E7EB;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .hold-progress-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      height: 12px;
+      width: 0%;
+      background: linear-gradient(90deg, #FACC15, #22C55E);
+      transition: width 0.08s linear;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 1.1rem;
+      font-weight: 900;
+      border: none;
+      border-radius: 14px;
+      padding: 14px 20px;
+      cursor: pointer;
+      transition: transform 0.1s ease, filter 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: var(--primary-teal);
+      color: #FFFFFF;
+      flex: 1;
+      min-width: 180px;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-teal-dark);
+    }
+
+    .btn-danger {
+      background: var(--danger-red);
+      color: #FFFFFF;
+    }
+
+    .btn-amber {
+      background: var(--accent-amber);
+      color: #FFFFFF;
+    }
+
+    .btn-line {
+      background: var(--line-green);
+      color: #FFFFFF;
+    }
+
+    .btn-line:hover {
+      background: var(--line-green-dark);
+    }
+
+    .btn-cloud {
+      background: var(--cloud-blue);
+      color: #FFFFFF;
+    }
+
+    .btn-outline {
+      background: #F3F4F6;
+      color: var(--text-main);
+      border: 2px solid #D1D5DB;
+    }
+
+    .btn-sm {
+      padding: 10px 14px;
+      font-size: 1rem;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .stat-box {
+      background: #F8FAFC;
+      border: 2px solid #E2E8F0;
+      border-radius: 18px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .stat-box.highlight {
+      background: var(--primary-teal-light);
+      border-color: var(--primary-teal);
+    }
+
+    .stat-box.angle-box {
+      background: #EFF6FF;
+      border-color: #93C5FD;
+    }
+
+    .stat-label {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text-sub);
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-size: 2.5rem;
+      font-weight: 900;
+      color: var(--primary-teal-dark);
+      line-height: 1.15;
+    }
+
+    .stat-box.angle-box .stat-value {
+      color: #1D4ED8;
+    }
+
+    .stat-unit {
+      font-size: 1.1rem;
+      font-weight: 700;
+      margin-left: 4px;
+    }
+
+    .goal-progress-wrap {
+      background: #F3F4F6;
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      border: 2px solid #E5E7EB;
+    }
+
+    .goal-progress-top {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 900;
+      margin-bottom: 8px;
+      font-size: 1.1rem;
+    }
+
+    .progress-track {
+      height: 18px;
+      background: #E5E7EB;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--primary-teal), #10B981);
+      transition: width 0.3s ease;
+    }
+
+    .control-group {
+      margin-bottom: 14px;
+    }
+
+    .control-group label {
+      display: block;
+      font-weight: 900;
+      margin-bottom: 6px;
+      font-size: 1.05rem;
+    }
+
+    .segmented-btns {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .seg-btn {
+      padding: 10px 8px;
+      font-size: 1rem;
+      background: #F3F4F6;
+      color: var(--text-main);
+      border: 2px solid #D1D5DB;
+      border-radius: 12px;
+    }
+
+    .seg-btn.active {
+      background: var(--primary-teal);
+      color: #FFFFFF;
+      border-color: var(--primary-teal-dark);
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"] {
+      width: 100%;
+      padding: 12px 14px;
+      font-size: 1.05rem;
+      font-family: inherit;
+      font-weight: 700;
+      border: 2px solid #CBD5E1;
+      border-radius: 12px;
+      background: #FFFFFF;
+      color: var(--text-main);
+    }
+
+    input:focus {
+      outline: none;
+      border-color: var(--primary-teal);
+    }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-bottom: 22px;
+    }
+
+    @media (max-width: 960px) {
+      .settings-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .input-with-btn {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.95rem;
+      font-weight: 900;
+    }
+
+    .badge-cloud-ok {
+      background: var(--cloud-blue-bg);
+      color: var(--cloud-blue);
+      border: 1.5px solid #7DD3FC;
+    }
+
+    .badge-local-only {
+      background: #F3F4F6;
+      color: #4B5563;
+      border: 1.5px solid #D1D5DB;
+    }
+
+    .badge-warn {
+      background: var(--accent-amber-bg);
+      color: #92400E;
+      border: 1.5px solid #FCD34D;
+    }
+
+    .badge-done {
+      background: var(--success-green-bg);
+      color: var(--success-green);
+      border: 1.5px solid #86EFAC;
+    }
+
+    .helper-note {
+      font-size: 0.95rem;
+      color: var(--text-sub);
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+
+    .rules-code-box {
+      background: #1E293B;
+      color: #F8FAFC;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-family: monospace;
+      font-size: 0.88rem;
+      margin-top: 8px;
+      overflow-x: auto;
+      line-height: 1.4;
+    }
+
+    .table-responsive {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+    }
+
+    th, td {
+      padding: 14px 12px;
+      text-align: center;
+      border-bottom: 2px solid #F3F4F6;
+      font-size: 1.05rem;
+    }
+
+    th {
+      background: #F8FAFC;
+      color: var(--primary-teal-dark);
+      font-weight: 900;
+    }
+
+    tr.today-row {
+      background: #F0FDFA;
+      font-weight: 700;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 32px 16px;
+      color: var(--text-sub);
+      font-size: 1.15rem;
+      font-weight: 700;
+      background: #F9FAFB;
+      border-radius: 16px;
+      border: 2px dashed #D1D5DB;
+    }
+
+    .toast-box {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #111827;
+      color: #FFFFFF;
+      padding: 14px 20px;
+      border-radius: 14px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+      z-index: 9999;
+      opacity: 0;
+      transform: translateY(16px);
+      transition: all 0.25s ease;
+      pointer-events: none;
+      max-width: 90vw;
+    }
+
+    .toast-box.show {
+      opacity: 1;
+      transform: translateY(0);
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col selection:bg-emerald-200">
+<body>
+  <div class="camera-backdrop" id="cameraBackdrop" onclick="toggleCameraExpand(false)"></div>
 
-  <!-- 頂部導覽與即時動態時鐘區 -->
-  <header class="bg-emeraldDeep text-white shadow-md sticky top-0 z-30">
-    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-12 h-12 rounded-2xl bg-orangeWarm flex items-center justify-center text-2xl font-black shadow-inner shrink-0">
-          🦵
-        </div>
-        <div>
-          <h1 class="text-2xl sm:text-3xl font-black tracking-wide">銀髮活力復健站</h1>
-          <p class="text-emerald-200 text-base sm:text-lg font-medium">坐姿抬腿肌力訓練・自動偵測紀錄</p>
-        </div>
+  <div class="container">
+    <!-- 頂部即時日期引擎顯示區 -->
+    <header class="top-banner">
+      <div class="app-title-group">
+        <h1>🦵 銀髮活力復健站｜高密度下肢骨架偵測</h1>
+        <p>雙腿 30 節點高密度追蹤・正面/側面坐姿皆可精準感應・零假資料真實紀錄</p>
       </div>
+      <div class="live-clock-box">
+        <div class="live-date-text" id="liveDateDisplay">載入日期中...</div>
+        <div class="live-time-text" id="liveTimeDisplay">時間載入中...</div>
+      </div>
+    </header>
 
-      <!-- 即時系統日期與時間顯示（每秒動態刷新，跨日自動跳轉） -->
-      <div class="flex flex-wrap items-center gap-3">
-        <div class="bg-emerald-950/80 border-2 border-emerald-500/50 rounded-2xl px-4 py-2 flex items-center gap-3">
-          <span class="inline-block w-3.5 h-3.5 rounded-full bg-green-400 animate-pulse"></span>
-          <div>
-            <div class="text-xs sm:text-sm text-emerald-200 font-bold">目前系統紀錄日期（自動跨日更新）</div>
-            <div id="liveDateTimeDisplay" class="text-lg sm:text-xl font-black text-white tracking-wider">
-              載入時間中...
-            </div>
-          </div>
-        </div>
+    <!-- 跨日自動切換提示橫幅 -->
+    <div class="midnight-alert" id="midnightAlert">
+      <span id="midnightAlertText">🌅 已自動切換至新的一天！今日運動次數已歸零重新計算。</span>
+      <button class="btn-outline btn-sm" onclick="document.getElementById('midnightAlert').classList.remove('show')">知道了</button>
+    </div>
 
-        <!-- 語音播報開關 -->
-        <button
-          id="muteToggleBtn"
-          type="button"
-          onclick="toggleVoiceMute()"
-          class="px-4 py-3 rounded-2xl font-bold text-lg bg-white text-emeraldDeep hover:bg-emerald-50 active:scale-95 transition flex items-center gap-2 shadow cursor-pointer"
-          aria-label="切換語音鼓勵開關"
-        >
-          <span id="muteIcon" class="text-2xl">🔊</span>
-          <span id="muteText">語音開啟</span>
-        </button>
+    <!-- 語音鼓勵教練字幕條 -->
+    <div class="coach-banner">
+      <div class="coach-text" id="coachSpeechText">📣 語音教練準備就緒：請穩穩坐在椅子上，開啟鏡頭即可開始抬腿復健！</div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn-outline btn-sm" id="voiceToggleBtn" onclick="toggleVoice()">🔊 語音鼓勵：開啟</button>
+        <button class="btn-outline btn-sm" onclick="speakEncouragement('爺爺奶奶加油！請穩穩坐好，慢慢把腳抬高就可以囉！', true)">🗣️ 試聽語音</button>
       </div>
     </div>
-  </header>
 
-  <!-- 跨日自動切換提示橫幅（預設隱藏，偵測到跨日或模擬跨日時顯示） -->
-  <div id="dayRolloverBanner" class="hidden bg-orangeWarm text-white px-4 py-3 text-center font-bold text-lg sm:text-xl shadow-md">
-    🌅 偵測到日期已變更！系統已為您切換至今日全新紀錄（昨日紀錄已完整保存）！
-  </div>
-
-  <!-- 主內容區塊 -->
-  <main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
-
-    <!-- 區塊 1：今日訓練總覽與目標進度條 -->
-    <section class="bg-warmCard rounded-3xl p-5 sm:p-7 shadow-md border-2 border-stone-200">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
-        <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="px-3 py-1 rounded-xl bg-emeraldSoft text-emeraldDeep font-black text-base sm:text-lg">
-              📅 今日紀錄日期：<span id="activeDateKeyBadge">----/--/--</span>
-            </span>
-            <span id="autoSaveBadge" class="px-3 py-1 rounded-xl bg-stone-100 text-stone-700 font-bold text-sm sm:text-base">
-              ⏳ 尚無今日運動紀錄
-            </span>
+    <!-- 主作業區：左側鏡頭偵測 + 右側即時統計 -->
+    <div class="main-grid">
+      <!-- 左側：高密度下肢骨架偵測（支援右上角一鍵放大） -->
+      <section class="card" id="cameraCard">
+        <div class="card-header">
+          <h2 class="card-title">📷 高密度下肢骨架與抬腿偵測</h2>
+          <div class="card-header-right">
+            <span class="status-badge badge-local-only" id="poseStateBadge">待機中（尚未開啟鏡頭）</span>
+            <button class="btn-expand" id="expandCameraBtn" onclick="toggleCameraExpand()" title="放大或還原鏡頭畫面">🔍 放大畫面</button>
           </div>
-          <h2 class="text-2xl sm:text-3xl font-black text-inkDark mt-2">
-            今日坐姿抬腿訓練進度
-          </h2>
         </div>
 
-        <!-- 每日目標設定控制 -->
-        <div class="flex items-center gap-3 bg-stone-100 p-3 rounded-2xl border border-stone-200 self-start lg:self-auto">
-          <span class="text-lg font-bold text-stone-700">每日目標：</span>
-          <button
-            type="button"
-            onclick="adjustDailyGoal(-5)"
-            class="w-11 h-11 rounded-xl bg-white border-2 border-stone-300 text-2xl font-black text-inkDark hover:bg-stone-200 active:scale-95 cursor-pointer"
-            aria-label="減少每日目標5次"
-          >-</button>
-          <span id="dailyGoalText" class="text-2xl font-black text-emeraldDeep min-w-[4.5rem] text-center">10 次</span>
-          <button
-            type="button"
-            onclick="adjustDailyGoal(5)"
-            class="w-11 h-11 rounded-xl bg-white border-2 border-stone-300 text-2xl font-black text-inkDark hover:bg-stone-200 active:scale-95 cursor-pointer"
-            aria-label="增加每日目標5次"
-          >+</button>
-        </div>
-      </div>
+        <div class="camera-wrapper">
+          <video id="inputVideo" playsinline></video>
+          <canvas id="outputCanvas" width="640" height="480"></canvas>
 
-      <!-- 大字體進度條 -->
-      <div class="mb-6">
-        <div class="flex justify-between items-end mb-2 flex-wrap gap-2">
-          <span class="text-lg sm:text-xl font-bold text-stone-700">
-            完成進度：<strong id="progressPercentText" class="text-emeraldMain text-2xl">0%</strong>
-          </span>
-          <span id="goalStatusText" class="text-lg sm:text-xl font-black text-orangeWarm">
-            加油！開始抬起雙腿吧！
-          </span>
-        </div>
-        <div class="w-full h-8 bg-stone-200 rounded-2xl overflow-hidden p-1 shadow-inner">
-          <div
-            id="progressBarFill"
-            class="h-full bg-gradient-to-r from-emeraldMain to-green-500 rounded-xl transition-all duration-500 flex items-center justify-end pr-3"
-            style="width: 0%"
-          ></div>
-        </div>
-      </div>
-
-      <!-- 五大真實數據卡片：完成次數/目標、平均抬腿高度、左腿、右腿、最後運動時間 -->
-      <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <div class="bg-emeraldSoft/70 border-2 border-emerald-300 rounded-2xl p-4 text-center">
-          <div class="text-base sm:text-lg font-bold text-emeraldDeep">完成次數 / 目標</div>
-          <div class="text-3xl sm:text-4xl font-black text-emeraldDeep my-1.5" id="todayTotalRatio">0 / 10</div>
-          <div class="text-sm sm:text-base font-bold text-emerald-800">次</div>
-        </div>
-
-        <div class="bg-purple-100/80 border-2 border-purple-300 rounded-2xl p-4 text-center">
-          <div class="text-base sm:text-lg font-bold text-purple-950">平均抬腿高度</div>
-          <div class="text-3xl sm:text-4xl font-black text-purple-800 my-1.5" id="todayAvgAngle">--</div>
-          <div class="text-sm sm:text-base font-bold text-purple-900">抬升角度 (°)</div>
-        </div>
-
-        <div class="bg-orangeSoft/70 border-2 border-orange-300 rounded-2xl p-4 text-center">
-          <div class="text-base sm:text-lg font-bold text-orange-900">左腳抬腿</div>
-          <div class="text-3xl sm:text-4xl font-black text-orangeWarm my-1.5" id="todayLeftCount">0</div>
-          <div class="text-sm sm:text-base font-bold text-orange-800">次</div>
-        </div>
-
-        <div class="bg-sky-100/80 border-2 border-sky-300 rounded-2xl p-4 text-center">
-          <div class="text-base sm:text-lg font-bold text-sky-900">右腳抬腿</div>
-          <div class="text-3xl sm:text-4xl font-black text-sky-700 my-1.5" id="todayRightCount">0</div>
-          <div class="text-sm sm:text-base font-bold text-sky-800">次</div>
-        </div>
-
-        <div class="col-span-2 lg:col-span-1 bg-stone-100 border-2 border-stone-300 rounded-2xl p-4 text-center">
-          <div class="text-base sm:text-lg font-bold text-stone-700">最後運動時間</div>
-          <div class="text-2xl sm:text-3xl font-black text-inkDark my-2" id="todayLastTimeText">--:--:--</div>
-          <div class="text-sm sm:text-base font-bold text-stone-600" id="todayDurationSubText">累計 00:00</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 區塊 2：攝影機即時骨架偵測與手動測試區 -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <!-- 左側：視訊與骨架 Canvas（佔 7 欄） -->
-      <div class="lg:col-span-7 bg-warmCard rounded-3xl p-5 shadow-md border-2 border-stone-200 flex flex-col">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h3 class="text-2xl font-black text-inkDark flex items-center gap-2">
-            <span>📹</span> 即時動作偵測畫面
-          </h3>
-          <span id="cameraStatusBadge" class="px-3 py-1.5 rounded-xl bg-stone-200 text-stone-800 font-bold text-base">
-            尚未開啟鏡頭
-          </span>
-        </div>
-
-        <!-- 攝影機容器 -->
-        <div id="cameraContainer" class="relative w-full aspect-[4/3] bg-stone-900 rounded-2xl overflow-hidden border-4 border-stone-300 flex items-center justify-center">
-          <video id="inputVideo" class="hidden" playsinline muted></video>
-          <canvas id="outputCanvas" class="w-full h-full object-cover mirror-view"></canvas>
-
-          <!-- 初始引導 / 錯誤提示遮罩 -->
-          <div id="cameraOverlay" class="absolute inset-0 bg-stone-900/90 text-white p-6 flex flex-col items-center justify-center text-center z-10">
-            <div class="text-5xl mb-3">🪑</div>
-            <h4 id="overlayTitle" class="text-2xl sm:text-3xl font-black mb-2">請坐在椅子上，讓鏡頭拍到下半身</h4>
-            <p id="overlayDesc" class="text-lg text-stone-200 max-w-md mb-6 leading-relaxed">
-              點擊下方綠色按鈕開啟攝影機，將單腳膝蓋往上抬高並停留約半秒，系統就會自動記錄次數與抬腿高度！
-            </p>
-            <button
-              id="startCameraBtn"
-              type="button"
-              onclick="startCameraDetection()"
-              class="px-8 py-4 rounded-2xl bg-emeraldMain hover:bg-emerald-600 text-white text-xl sm:text-2xl font-black shadow-lg active:scale-95 transition cursor-pointer"
-            >
-              ▶ 開啟攝影機開始運動
-            </button>
-          </div>
-
-          <!-- 完成一次抬腿的大字體鼓勵彈出動畫 -->
-          <div id="celebrationPopup" class="hidden absolute inset-x-4 top-4 z-20 pointer-events-none flex justify-center">
-            <div id="celebrationCard" class="bg-emeraldDeep/95 border-4 border-green-400 text-white px-6 py-4 rounded-3xl shadow-2xl text-center">
-              <div id="celebrationText" class="text-2xl sm:text-3xl font-black tracking-wide">
-                太棒了！完成 1 次！
-              </div>
+          <div class="camera-placeholder" id="cameraPlaceholder">
+            <div style="font-size: 3.2rem; margin-bottom: 10px;">🪑🦵</div>
+            <div style="font-size: 1.35rem; font-weight: 900; margin-bottom: 8px;">正面或側面坐姿皆可精準偵測！</div>
+            <div style="font-size: 1.05rem; color: #D1D5DB; max-width: 440px;">
+              已強化大腿、小腿與腳掌共 30 個高密度骨架追蹤點，只要鏡頭拍到大腿與膝蓋，抬腳停留 0.45 秒即自動計次！
             </div>
           </div>
 
-          <!-- 畫面底部即時姿勢狀態提示列 -->
-          <div id="livePostureBar" class="hidden absolute inset-x-3 bottom-3 z-20 bg-black/75 backdrop-blur-sm text-white px-4 py-2.5 rounded-2xl flex items-center justify-between text-base sm:text-lg font-bold">
-            <span id="leftLegStateLabel" class="text-orange-300">左腳：待命中 (0°)</span>
-            <span id="rightLegStateLabel" class="text-sky-300">右腳：待命中 (0°)</span>
+          <div class="hud-overlay">
+            <div class="hud-pill" id="hudAnglePill">目前抬腿幅度：--°</div>
+            <div class="expanded-count-badge" id="expandedCountBadge">今日完成：0 / 10 下</div>
+            <div class="hud-pill" id="hudLegPill">偵測狀態：等待入鏡</div>
+          </div>
+
+          <div class="hud-bottom-legend">
+            <span class="legend-chip" id="hudNodesChip">下肢節點追蹤：雙腿 30 點高密度模式（膝＋踝＋足部三角）</span>
+          </div>
+
+          <div class="hold-progress-bar" id="holdProgressBar"></div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn-primary" id="startCamBtn" onclick="startCamera()">▶️ 開啟鏡頭自動偵測</button>
+          <button class="btn-danger" id="stopCamBtn" onclick="stopCamera()" style="display:none;">⏹️ 停止鏡頭</button>
+          <button class="btn-amber" onclick="simulateLegRaise()">🧪 無鏡頭模擬抬腿 (+1次)</button>
+        </div>
+        <p class="helper-note">
+          💡 擺設小技巧：若坐在電腦前，將筆電螢幕稍微往下傾一點，讓畫面拍到「大腿、膝蓋與小腿」，或點擊右上角「🔍 放大畫面」讓長輩看得更清楚！
+        </p>
+      </section>
+
+      <!-- 右側：今日真實統計與運動設定 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">📊 今日真實運動成果（<span id="todayCardDateLabel">----/--/--</span>）</h2>
+          <span class="status-badge badge-local-only" id="todayGoalBadge">尚未達標</span>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box highlight">
+            <div class="stat-label">今日完成次數</div>
+            <div class="stat-value"><span id="todayCountVal">0</span><span class="stat-unit">下</span></div>
+          </div>
+          <div class="stat-box angle-box">
+            <div class="stat-label">今日平均抬腿高度</div>
+            <div class="stat-value"><span id="todayAvgAngleVal">--</span><span class="stat-unit">°</span></div>
           </div>
         </div>
 
-        <!-- 鏡頭控制與門檻切換按鈕列 -->
-        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <button
-            id="stopCameraBtn"
-            type="button"
-            onclick="stopCameraDetection()"
-            disabled
-            class="py-3.5 px-4 rounded-2xl bg-stone-200 text-stone-500 font-black text-lg disabled:opacity-50 enabled:bg-red-100 enabled:text-red-800 enabled:border-2 enabled:border-red-300 enabled:hover:bg-red-200 transition cursor-pointer"
-          >
-            ⏹ 暫停攝影機
-          </button>
-
-          <!-- 三段抬腿高度門檻切換（輕鬆 30° / 標準 42° / 進階 55°） -->
-          <button
-            id="sensitivityBtn"
-            type="button"
-            onclick="cycleSensitivity()"
-            class="py-3.5 px-4 rounded-2xl bg-amber-100 border-2 border-amber-300 text-amber-950 font-black text-lg hover:bg-amber-200 transition cursor-pointer"
-          >
-            ⚙️ 高度門檻：<span id="sensitivityLabel">標準 (42°)</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 右側：動作說明、無鏡頭模擬與 LINE 家屬通知設定（佔 5 欄） -->
-      <div class="lg:col-span-5 flex flex-col gap-6">
-        <!-- 家屬 LINE 通知設定卡片 -->
-        <div class="bg-warmCard rounded-3xl p-5 shadow-md border-2 border-emerald-300">
-          <div class="flex items-center justify-between gap-2 mb-2">
-            <h3 class="text-xl sm:text-2xl font-black text-emeraldDeep flex items-center gap-2">
-              <span>💬</span> 家屬 LINE 通知設定
-            </h3>
-            <span id="lineAutoSentBadge" class="px-2.5 py-1 rounded-xl bg-stone-100 text-stone-700 font-bold text-xs sm:text-sm">
-              達標時自動傳送
-            </span>
+        <!-- 每日目標進度 -->
+        <div class="goal-progress-wrap">
+          <div class="goal-progress-top">
+            <span>🎯 今日目標進度</span>
+            <span id="goalProgressText">0 / 10 下 (0%)</span>
           </div>
-          <p class="text-base text-stone-700 font-medium mb-3 leading-relaxed">
-            當今日完成次數達成<strong>每日目標</strong>時，系統將自動把今日復健報表（含次數與平均抬腿高度）傳送給家屬。
-          </p>
-
-          <!-- LINE Token 輸入框 + 顯示/隱藏 + 儲存 -->
-          <label for="lineTokenInput" class="block text-base font-black text-inkDark mb-1.5">
-            LINE Notify 權杖 (Token)：
-          </label>
-          <div class="flex items-center gap-2 mb-3">
-            <input
-              id="lineTokenInput"
-              type="password"
-              placeholder="請輸入 LINE Token"
-              class="flex-1 min-w-0 px-3.5 py-3 rounded-2xl border-2 border-stone-300 focus:border-emeraldMain focus:outline-none text-base font-bold bg-stone-50 text-inkDark"
-            />
-            <button
-              type="button"
-              id="toggleTokenVisBtn"
-              onclick="toggleLineTokenVisibility()"
-              class="px-3.5 py-3 rounded-2xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-black text-base shrink-0 cursor-pointer"
-              title="顯示或隱藏 Token"
-            >
-              👁️ 顯示
-            </button>
-            <button
-              type="button"
-              onclick="saveLineTokenFromInput()"
-              class="px-4 py-3 rounded-2xl bg-emeraldDeep hover:bg-emerald-800 text-white font-black text-base shrink-0 cursor-pointer"
-            >
-              儲存
-            </button>
-          </div>
-
-          <!-- 測試發送與手動立即傳送報表按鈕 -->
-          <div class="grid grid-cols-2 gap-2.5 mb-2">
-            <button
-              type="button"
-              id="testLineBtn"
-              onclick="sendLineTestMessage()"
-              class="py-3 px-3 rounded-2xl bg-emeraldSoft hover:bg-emerald-200 border-2 border-emerald-400 text-emeraldDeep font-black text-base transition cursor-pointer"
-            >
-              🔔 測試發送
-            </button>
-            <button
-              type="button"
-              id="manualReportLineBtn"
-              onclick="sendDailyReportToLine(false)"
-              class="py-3 px-3 rounded-2xl bg-sky-100 hover:bg-sky-200 border-2 border-sky-400 text-sky-950 font-black text-base transition cursor-pointer"
-            >
-              📤 立即傳送今日報表
-            </button>
-          </div>
-
-          <!-- LINE 傳送結果回饋狀態欄 -->
-          <div id="lineStatusFeedback" class="hidden mt-2 p-3 rounded-2xl text-sm sm:text-base font-bold leading-snug"></div>
-        </div>
-
-        <!-- 無鏡頭環境測試 & 手動模擬區 -->
-        <div class="bg-orangeSoft/50 rounded-3xl p-5 shadow-md border-2 border-orange-300">
-          <h3 class="text-xl font-black text-orange-950 mb-1">
-            🧪 無鏡頭 / 模擬抬腿測試區
-          </h3>
-          <p class="text-base text-orange-900 font-medium mb-3">
-            無攝影機時可點擊模擬完成一次真實抬腿動作（自動記錄隨機合理抬腿角度並觸發語音與存檔）：
-          </p>
-          <div class="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onclick="simulateLegRaise('left')"
-              class="py-3.5 px-3 rounded-2xl bg-orangeWarm hover:bg-orange-700 text-white font-black text-lg shadow active:scale-95 transition cursor-pointer"
-            >
-              🦵 模擬抬左腳 +1
-            </button>
-            <button
-              type="button"
-              onclick="simulateLegRaise('right')"
-              class="py-3.5 px-3 rounded-2xl bg-sky-700 hover:bg-sky-800 text-white font-black text-lg shadow active:scale-95 transition cursor-pointer"
-            >
-              🦵 模擬抬右腳 +1
-            </button>
+          <div class="progress-track">
+            <div class="progress-fill" id="goalProgressFill"></div>
           </div>
         </div>
 
-        <!-- 動態日期同步與跨日測試小工具 -->
-        <div class="bg-warmCard rounded-3xl p-5 shadow-md border-2 border-stone-200">
-          <h3 class="text-xl font-black text-inkDark mb-2 flex items-center gap-2">
-            <span>🕒</span> 動態日期與跨日時間測試
-          </h3>
-          <p class="text-base text-stone-700 leading-relaxed mb-3">
-            系統每秒即時讀取本地時間。跨越午夜 <strong>00:00</strong> 自動切換新日期；您也可切換時間視角測試（<strong>絕不寫入任何假運動數據</strong>）。
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onclick="simulateNextDayRollover()"
-              class="flex-1 py-3 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-inkDark border-2 border-stone-300 font-black text-base transition cursor-pointer"
-            >
-              ⏭ 切換模擬下一天視角
-            </button>
-            <button
-              type="button"
-              onclick="resetToRealSystemDate()"
-              id="restoreRealDateBtn"
-              class="hidden py-3 px-4 rounded-2xl bg-stone-800 hover:bg-stone-700 text-white font-black text-base transition cursor-pointer"
-            >
-              🔄 恢復真實日期
-            </button>
+        <!-- 抬腿門檻調整 -->
+        <div class="control-group">
+          <label>📏 抬腿靈敏度門檻（預設「輕鬆」最容易感應）：</label>
+          <div class="segmented-btns">
+            <button class="seg-btn active" data-threshold="18" onclick="setAngleThreshold(18)">輕鬆 (18°)</button>
+            <button class="seg-btn" data-threshold="28" onclick="setAngleThreshold(28)">標準 (28°)</button>
+            <button class="seg-btn" data-threshold="40" onclick="setAngleThreshold(40)">進階 (40°)</button>
           </div>
         </div>
-      </div>
-    </section>
 
-    <!-- 區塊 3：絕對真實的復健紀錄表（嚴禁任何預設或假歷史資料） -->
-    <section class="bg-warmCard rounded-3xl p-5 sm:p-7 shadow-md border-2 border-stone-200">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-        <div>
-          <h2 class="text-2xl sm:text-3xl font-black text-inkDark flex items-center gap-2">
-            <span>📊</span> 每日復健真實紀錄表
-          </h2>
-          <p class="text-base sm:text-lg text-stone-600 font-medium mt-1">
-            忠實記錄每次實際完成之抬腿次數、平均抬腿高度（°）與運動時間，絕無任何假造數據。
-          </p>
+        <!-- 每日目標次數調整 -->
+        <div class="control-group">
+          <label for="dailyGoalInput">🏆 每日目標次數（達標自動傳送 LINE 報表給家屬）：</label>
+          <div class="input-with-btn">
+            <input type="number" id="dailyGoalInput" min="1" max="200" value="10" />
+            <button class="btn-primary btn-sm" style="flex:0 0 auto; min-width:110px;" onclick="saveDailyGoal()">儲存目標</button>
+          </div>
         </div>
 
-        <div class="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onclick="openClearConfirmModal()"
-            class="px-4 py-3 rounded-2xl bg-red-50 hover:bg-red-100 border-2 border-red-200 text-red-700 font-bold text-base transition cursor-pointer"
-          >
-            🗑️ 清除全部紀錄
-          </button>
+        <!-- 測試工具列 -->
+        <div class="btn-row" style="margin-top: 12px; padding-top: 12px; border-top: 2px dashed #E5E7EB;">
+          <button class="btn-outline btn-sm" onclick="simulateNextDay()">⏭️ 測試模擬跨入下一天</button>
+          <button class="btn-outline btn-sm" onclick="resetSimulatedOffset()">🔄 恢復真實系統日期</button>
         </div>
-      </div>
-
-      <!-- 當日無運動時的友善空狀態提示橫幅 -->
-      <div id="todayEmptyStateBanner" class="mb-5 p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex items-center gap-3">
-        <span class="text-3xl shrink-0">🌱</span>
-        <div class="text-lg sm:text-xl font-bold leading-relaxed">
-          今日尚未進行復健運動，開始抬腿後將自動忠實寫入紀錄。
-        </div>
-      </div>
-
-      <!-- 響應式歷史紀錄清單（僅列出實際有運動紀錄的日期） -->
-      <div id="historyTableWrapper" class="overflow-x-auto hidden">
-        <table class="w-full text-left border-collapse">
-          <thead>
-            <tr class="border-b-2 border-stone-300 text-stone-700 text-lg">
-              <th class="py-3 px-4 font-black">訓練日期</th>
-              <th class="py-3 px-4 font-black">完成 / 目標</th>
-              <th class="py-3 px-4 font-black">左右腳明細</th>
-              <th class="py-3 px-4 font-black">平均抬腿高度</th>
-              <th class="py-3 px-4 font-black">最後運動時間</th>
-              <th class="py-3 px-4 font-black">達標狀態</th>
-            </tr>
-          </thead>
-          <tbody id="historyTableBody" class="divide-y divide-stone-200 text-lg sm:text-xl font-bold">
-            <!-- 僅由實際完成的真實紀錄動態渲染 -->
-          </tbody>
-        </table>
-      </div>
-
-      <!-- 若整個歷史紀錄表完全為空時的提示 -->
-      <div id="allHistoryEmptyState" class="py-10 px-4 text-center bg-stone-50 rounded-2xl border-2 border-dashed border-stone-300">
-        <div class="text-4xl mb-2">📋</div>
-        <p class="text-xl font-black text-stone-700">目前尚無任何歷史運動紀錄</p>
-        <p class="text-base text-stone-500 font-medium mt-1">請開啟攝影機或點擊模擬抬腿按鈕開始您的第一下訓練！</p>
-      </div>
-    </section>
-  </main>
-
-  <!-- 自訂清除確認對話框（不使用原生 alert/confirm） -->
-  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-stone-300 text-center">
-      <div class="text-5xl mb-3">⚠️</div>
-      <h3 class="text-2xl font-black text-inkDark mb-2">確定要清除所有復健紀錄嗎？</h3>
-      <p class="text-lg text-stone-600 mb-6">清除後所有的真實歷史天數與今日次數都會清空，且無法復原。</p>
-      <div class="grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          onclick="closeClearConfirmModal()"
-          class="py-3.5 rounded-2xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-black text-xl cursor-pointer"
-        >
-          取消保留
-        </button>
-        <button
-          type="button"
-          onclick="confirmClearAllData()"
-          class="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-black text-xl cursor-pointer"
-        >
-          確定清除
-        </button>
-      </div>
+      </section>
     </div>
+
+    <!-- 雲端與家屬通知設定雙欄 -->
+    <div class="settings-grid">
+      <!-- Firebase Realtime Database 設定 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">☁️ Firebase 雲端資料庫同步設定</h2>
+          <span class="status-badge badge-local-only" id="firebaseStatusBadge">連線初始化中...</span>
+        </div>
+
+        <div class="control-group">
+          <label for="firebaseUrlInput">Firebase Realtime Database 網址：</label>
+          <div class="input-with-btn">
+            <input type="text" id="firebaseUrlInput" placeholder="https://eldery-exercise-default-rtdb.firebaseio.com" />
+            <button class="btn-outline btn-sm" style="white-space:nowrap;" onclick="restoreDefaultFirebaseUrl()">↩ 預設網址</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label for="firebasePrefixInput">雲端資料路徑前綴（長輩識別 ID）：</label>
+          <input type="text" id="firebasePrefixInput" placeholder="senior_rehab_records" />
+        </div>
+
+        <div class="btn-row">
+          <button class="btn-cloud btn-sm" onclick="saveAndConnectFirebase(true)">💾 儲存並立即同步全部紀錄</button>
+          <button class="btn-outline btn-sm" onclick="pullFromFirebase()">⬇️ 從雲端載入紀錄</button>
+        </div>
+
+        <p class="helper-note" id="firebaseHelperText">
+          ✅ 每次完成有效抬腿皆會即時儲存於本機並自動同步至 Firebase 雲端。
+        </p>
+        <div class="rules-code-box" id="firebaseRulesGuide" style="display:none;">
+          <strong>🔧 Firebase Console → Realtime Database → 規則 (Rules) 請貼上並按「發布」：</strong><br/>
+          {"rules": {"senior_rehab_records": {".read": true, ".write": true}}}
+        </div>
+      </section>
+
+      <!-- LINE 家屬推播設定 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">💬 家屬 LINE 達標自動通知設定</h2>
+          <span class="status-badge badge-done" id="lineStatusBadge">已就緒</span>
+        </div>
+
+        <div class="control-group">
+          <label for="lineTokenInput">LINE Notify 推播權杖 (Bearer Token)：</label>
+          <div class="input-with-btn">
+            <input type="password" id="lineTokenInput" placeholder="請輸入 LINE Notify Token" />
+            <button class="btn-outline btn-sm" id="toggleTokenVisBtn" onclick="toggleTokenVisibility()">👁️ 顯示</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label for="elderNameInput">長輩稱呼（顯示於家屬報表中）：</label>
+          <input type="text" id="elderNameInput" value="親愛的長輩" placeholder="例如：阿公、阿嬤、王爺爺" />
+        </div>
+
+        <div class="btn-row">
+          <button class="btn-outline btn-sm" onclick="saveLineSettings()">💾 儲存 LINE 設定</button>
+          <button class="btn-outline btn-sm" onclick="sendTestLineMessage()">🔔 測試發送訊息</button>
+          <button class="btn-line btn-sm" onclick="sendDailyReportToLine(true)">📤 立即傳送今日報表</button>
+        </div>
+
+        <p class="helper-note">
+          📲 當今日完成次數達到「每日目標」時，系統會自動傳送包含日期、次數與平均抬腿高度的報表給家屬（每日自動發送一次）。
+        </p>
+      </section>
+    </div>
+
+    <!-- 每日真實復健紀錄表 -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">📅 每日真實復健紀錄表（僅記錄實際有運動之日期）</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-outline btn-sm" onclick="exportRecordsCSV()">📥 匯出 CSV 報表</button>
+          <button class="btn-outline btn-sm" style="color:var(--danger-red);" onclick="clearAllRecords()">🗑️ 清空本機紀錄</button>
+        </div>
+      </div>
+
+      <div id="recordsContainer"></div>
+    </section>
   </div>
 
-  <!-- 頁尾 -->
-  <footer class="bg-stone-200 text-stone-700 py-5 px-4 text-center text-base font-bold mt-8">
-    銀髮活力復健站・運動時請量力而為，若感不適請立即休息。
-  </footer>
+  <!-- 浮動提示框 -->
+  <div class="toast-box" id="toastBox"></div>
 
   <script>
-    /**
-     * ============================================================================
-     * 1. 核心動態日期引擎（徹底解決日期停留在初始設定日期的問題，且嚴禁任何假資料）
-     * ============================================================================
-     */
-    const STORAGE_KEY_RECORDS = 'senior_rehab_leg_raise_records_v2';
-    const STORAGE_KEY_GOAL = 'senior_rehab_daily_goal_v2';
-    const STORAGE_KEY_LINE_TOKEN = 'senior_rehab_line_token_v1';
-    const DEFAULT_LINE_TOKEN = 'KUgXi1NNViIoHFsbrLJ6qpMpYE6zQTqs';
-    const LINE_NOTIFY_API_URL = 'https://v2.chateverywhere.app/api/line/notify';
+    // =========================================================================
+    // 1. 常數與預設設定（嚴格零假資料原則）
+    // =========================================================================
+    const STORAGE_KEYS = {
+      RECORDS: "senior_rehab_real_records_v4",
+      SETTINGS: "senior_rehab_settings_v4"
+    };
 
-    let lastKnownDateKey = null;
+    const DEFAULT_FIREBASE_URL = "https://eldery-exercise-default-rtdb.firebaseio.com";
+    const DEFAULT_FIREBASE_PREFIX = "senior_rehab_records";
+    const DEFAULT_LINE_TOKEN = "KUgXi1NNViIoHFsbrLJ6qpMpYE6zQTqs";
+    const LINE_API_ENDPOINT = "https://v2.chateverywhere.app/api/line/notify";
+
+    let appSettings = {
+      angleThreshold: 18,
+      dailyGoal: 10,
+      voiceEnabled: true,
+      lineToken: DEFAULT_LINE_TOKEN,
+      elderName: "親愛的長輩",
+      firebaseUrl: DEFAULT_FIREBASE_URL,
+      firebasePrefix: DEFAULT_FIREBASE_PREFIX
+    };
+
+    let rehabRecords = {};
     let simulatedDayOffset = 0;
+    let activeObservedDateKey = "";
 
-    /**
-     * 即時取得當下本地日期字串 (YYYY-MM-DD)
-     */
-    function getTodayDateKey() {
+    // 動作狀態機變數
+    let isLegRaised = false;
+    let holdStartTimestamp = null;
+    const HOLD_REQUIRED_MS = 450;
+    let currentPeakAngle = 0;
+    let encouragementSpokenDuringHold = false;
+
+    // MediaPipe 與攝影機變數
+    let poseInstance = null;
+    let cameraInstance = null;
+    let isCameraRunning = false;
+    let isCameraExpanded = false;
+
+    // Firebase 實例變數
+    let firebaseApp = null;
+    let firebaseDb = null;
+    let isFirebaseConnected = false;
+
+    // =========================================================================
+    // 1.5 鏡頭視窗放大／縮小切換功能
+    // =========================================================================
+    function toggleCameraExpand(forceState) {
+      const card = document.getElementById("cameraCard");
+      const backdrop = document.getElementById("cameraBackdrop");
+      const btn = document.getElementById("expandCameraBtn");
+
+      isCameraExpanded = typeof forceState === "boolean" ? forceState : !isCameraExpanded;
+
+      if (isCameraExpanded) {
+        card.classList.add("expanded");
+        backdrop.classList.add("show");
+        document.body.classList.add("modal-open");
+        btn.innerHTML = "🗗 縮小還原";
+      } else {
+        card.classList.remove("expanded");
+        backdrop.classList.remove("show");
+        document.body.classList.remove("modal-open");
+        btn.innerHTML = "🔍 放大畫面";
+      }
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && isCameraExpanded) {
+        toggleCameraExpand(false);
+      }
+    });
+
+    // =========================================================================
+    // 2. 動態即時日期引擎
+    // =========================================================================
+    function getNowWithOffset() {
       const now = new Date();
       if (simulatedDayOffset !== 0) {
         now.setDate(now.getDate() + simulatedDayOffset);
       }
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const day = String(now.getDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
+      return now;
     }
 
-    /**
-     * 取得當下時分秒字串 (HH:MM:SS)
-     */
-    function getCurrentTimeString() {
-      const now = new Date();
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const ss = String(now.getSeconds()).padStart(2, '0');
-      return `${hh}:${mm}:${ss}`;
+    function getTodayDateKey() {
+      const d = getNowWithOffset();
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
     }
 
-    /**
-     * 取得星期幾中文名稱
-     */
-    function getChineseWeekday(dateKey) {
-      const parts = dateKey.split('-').map(Number);
-      const d = new Date(parts[0], parts[1] - 1, parts[2]);
-      const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
-      return weekdays[d.getDay()];
+    function formatDisplayDate(d) {
+      const weekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      return `${yyyy} 年 ${mm} 月 ${dd} 日（${weekdays[d.getDay()]}）`;
     }
 
-    /**
-     * ============================================================================
-     * 2. LocalStorage 真實資料讀寫、平均高度計算與自動儲存管理
-     * ============================================================================
-     */
-    function loadAllRecords() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY_RECORDS);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        return (parsed && typeof parsed === 'object') ? parsed : {};
-      } catch (err) {
-        console.error('讀取 localStorage 失敗:', err);
-        return {};
-      }
+    function formatDisplayTime(d) {
+      const hh = String(d.getHours()).padStart(2, "0");
+      const min = String(d.getMinutes()).padStart(2, "0");
+      const ss = String(d.getSeconds()).padStart(2, "0");
+      return `現在時間：${hh}:${min}:${ss}${simulatedDayOffset > 0 ? `（模擬 +${simulatedDayOffset} 天）` : ""}`;
     }
 
-    function saveAllRecords(recordsObj) {
-      try {
-        localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(recordsObj));
-      } catch (err) {
-        console.error('寫入 localStorage 失敗:', err);
-      }
-    }
+    function checkDateRollover(sourceReason = "timer") {
+      const currentKey = getTodayDateKey();
+      const now = getNowWithOffset();
 
-    function getDailyGoal() {
-      const saved = parseInt(localStorage.getItem(STORAGE_KEY_GOAL), 10);
-      return (!isNaN(saved) && saved >= 5) ? saved : 10;
-    }
+      document.getElementById("liveDateDisplay").textContent = formatDisplayDate(now);
+      document.getElementById("liveTimeDisplay").textContent = formatDisplayTime(now);
+      document.getElementById("todayCardDateLabel").textContent = currentKey;
 
-    function adjustDailyGoal(delta) {
-      const current = getDailyGoal();
-      const next = Math.max(5, Math.min(200, current + delta));
-      localStorage.setItem(STORAGE_KEY_GOAL, String(next));
-      refreshAllUI();
-    }
-
-    /**
-     * 取得指定日期的紀錄（若無則回傳僅供畫面計算用的空結構，絕不寫入 localStorage）
-     */
-    function getRecordForDate(dateKey = getTodayDateKey()) {
-      const all = loadAllRecords();
-      if (!all[dateKey]) {
-        return {
-          date: dateKey,
-          leftCount: 0,
-          rightCount: 0,
-          totalCount: 0,
-          angles: [],
-          avgAngle: null,
-          durationSeconds: 0,
-          updatedAt: null,
-          lineNotifiedGoal: null
-        };
-      }
-      return all[dateKey];
-    }
-
-    /**
-     * 計算陣列平均抬腿角度（保留 1 位小數）
-     */
-    function computeAverageAngle(anglesArray, fallbackAvg = null) {
-      if (Array.isArray(anglesArray) && anglesArray.length > 0) {
-        const sum = anglesArray.reduce((acc, val) => acc + Number(val || 0), 0);
-        return Number((sum / anglesArray.length).toFixed(1));
-      }
-      return fallbackAvg;
-    }
-
-    /**
-     * 核心自動寫入函式：每次真實完成抬腿時立即呼叫
-     * @param {'left'|'right'} side - 左腳或右腳
-     * @param {number} peakAngle - 該次抬腿達到的峰值角度（度數）
-     */
-    function recordLegRaiseAutoSave(side, peakAngle) {
-      // 1. 寫入前先檢查是否跨日
-      checkDateRolloverAndSync();
-
-      // 2. 即時抓取當下動態日期 Key
-      const currentDateKey = getTodayDateKey();
-      const currentTime = getCurrentTimeString();
-      const cleanAngle = Math.round(Number(peakAngle) || 45);
-      const goal = getDailyGoal();
-
-      const allRecords = loadAllRecords();
-      const todayRec = allRecords[currentDateKey] || {
-        date: currentDateKey,
-        leftCount: 0,
-        rightCount: 0,
-        totalCount: 0,
-        angles: [],
-        avgAngle: null,
-        durationSeconds: 0,
-        updatedAt: currentTime,
-        lineNotifiedGoal: null
-      };
-
-      if (side === 'left') {
-        todayRec.leftCount += 1;
-      } else if (side === 'right') {
-        todayRec.rightCount += 1;
-      }
-      todayRec.totalCount = todayRec.leftCount + todayRec.rightCount;
-
-      if (!Array.isArray(todayRec.angles)) {
-        todayRec.angles = [];
-      }
-      todayRec.angles.push(cleanAngle);
-      todayRec.avgAngle = computeAverageAngle(todayRec.angles, cleanAngle);
-      todayRec.updatedAt = currentTime;
-
-      // 檢查是否剛好達成今日目標（且針對該目標尚未自動推播過）
-      const justReachedGoal = (todayRec.totalCount >= goal) && (todayRec.lineNotifiedGoal !== goal);
-      if (justReachedGoal) {
-        todayRec.lineNotifiedGoal = goal;
-      }
-
-      allRecords[currentDateKey] = todayRec;
-      saveAllRecords(allRecords);
-
-      // 更新儲存狀態標籤
-      const saveBadge = document.getElementById('autoSaveBadge');
-      saveBadge.textContent = `✅ 已真實寫入 (${currentTime})`;
-      saveBadge.className = 'px-3 py-1 rounded-xl bg-emerald-100 text-emeraldDeep font-black text-sm sm:text-base border border-emerald-400';
-
-      // 刷新畫面與歷史表格
-      refreshAllUI();
-
-      // 顯示鼓勵動畫與語音播報
-      triggerEncouragementFeedback(side, todayRec.totalCount, cleanAngle, justReachedGoal);
-
-      // 若剛好達成當日目標，自動傳送 LINE 報表給家屬
-      if (justReachedGoal) {
-        sendDailyReportToLine(true);
-      }
-    }
-
-    /**
-     * 檢查是否發生跨日（例如網頁開著過了午夜 00:00）
-     */
-    function checkDateRolloverAndSync() {
-      const liveDateKey = getTodayDateKey();
-
-      if (lastKnownDateKey === null) {
-        lastKnownDateKey = liveDateKey;
-        return false;
-      }
-
-      if (liveDateKey !== lastKnownDateKey) {
-        lastKnownDateKey = liveDateKey;
-        resetLegStateMachines();
-
-        const banner = document.getElementById('dayRolloverBanner');
-        banner.classList.remove('hidden');
-        setTimeout(() => {
-          banner.classList.add('hidden');
-        }, 8000);
-
-        const saveBadge = document.getElementById('autoSaveBadge');
-        saveBadge.textContent = `🆕 已切換新日期 (${liveDateKey})`;
-        saveBadge.className = 'px-3 py-1 rounded-xl bg-orange-100 text-orange-900 font-black text-sm sm:text-base border border-orange-300';
-
-        speakText('新的一天開始了，系統已為您切換至今日全新紀錄。');
-        refreshAllUI();
-        return true;
-      }
-      return false;
-    }
-
-    /**
-     * 模擬跨入下一天視角（不寫入任何假運動數據）
-     */
-    function simulateNextDayRollover() {
-      simulatedDayOffset += 1;
-      document.getElementById('restoreRealDateBtn').classList.remove('hidden');
-      checkDateRolloverAndSync();
-      updateClockDisplay();
-    }
-
-    function resetToRealSystemDate() {
-      simulatedDayOffset = 0;
-      document.getElementById('restoreRealDateBtn').classList.add('hidden');
-      checkDateRolloverAndSync();
-      updateClockDisplay();
-    }
-
-    /**
-     * ============================================================================
-     * 3. LINE 家屬報表推播整合 (POST Bearer JSON + GET 備援)
-     * ============================================================================
-     */
-    function initLineTokenUI() {
-      const savedToken = localStorage.getItem(STORAGE_KEY_LINE_TOKEN);
-      const tokenToUse = (savedToken !== null && savedToken.trim() !== '') ? savedToken : DEFAULT_LINE_TOKEN;
-      if (savedToken === null) {
-        localStorage.setItem(STORAGE_KEY_LINE_TOKEN, tokenToUse);
-      }
-      document.getElementById('lineTokenInput').value = tokenToUse;
-    }
-
-    function getActiveLineToken() {
-      const inputVal = document.getElementById('lineTokenInput')?.value?.trim();
-      if (inputVal) return inputVal;
-      return localStorage.getItem(STORAGE_KEY_LINE_TOKEN) || DEFAULT_LINE_TOKEN;
-    }
-
-    function toggleLineTokenVisibility() {
-      const inputEl = document.getElementById('lineTokenInput');
-      const btnEl = document.getElementById('toggleTokenVisBtn');
-      if (inputEl.type === 'password') {
-        inputEl.type = 'text';
-        btnEl.textContent = '🙈 隱藏';
-      } else {
-        inputEl.type = 'password';
-        btnEl.textContent = '👁️ 顯示';
-      }
-    }
-
-    function saveLineTokenFromInput() {
-      const inputEl = document.getElementById('lineTokenInput');
-      const val = inputEl.value.trim();
-      if (!val) {
-        showLineStatusFeedback('⚠️ 請先輸入有效的 LINE Token 再儲存！', 'error');
+      if (!activeObservedDateKey) {
+        activeObservedDateKey = currentKey;
         return;
       }
-      localStorage.setItem(STORAGE_KEY_LINE_TOKEN, val);
-      showLineStatusFeedback('✅ LINE Token 已安全儲存至本機！', 'success');
-    }
 
-    function showLineStatusFeedback(message, type = 'info') {
-      const box = document.getElementById('lineStatusFeedback');
-      box.classList.remove('hidden', 'bg-emerald-100', 'text-emeraldDeep', 'border-emerald-400', 'bg-red-100', 'text-red-800', 'border-red-300', 'bg-amber-100', 'text-amber-950', 'border-amber-300');
-      box.classList.add('border');
+      if (currentKey !== activeObservedDateKey) {
+        const previousDate = activeObservedDateKey;
+        activeObservedDateKey = currentKey;
 
-      if (type === 'success') {
-        box.classList.add('bg-emerald-100', 'text-emeraldDeep', 'border-emerald-400');
-      } else if (type === 'error') {
-        box.classList.add('bg-red-100', 'text-red-800', 'border-red-300');
-      } else {
-        box.classList.add('bg-amber-100', 'text-amber-950', 'border-amber-300');
+        isLegRaised = false;
+        holdStartTimestamp = null;
+        currentPeakAngle = 0;
+        encouragementSpokenDuringHold = false;
+        document.getElementById("holdProgressBar").style.width = "0%";
+
+        const alertBox = document.getElementById("midnightAlert");
+        document.getElementById("midnightAlertText").textContent =
+          `🌅 日期已從 ${previousDate} 自動切換為 ${currentKey}！今日計數已歸零，開始抬腿後將自動建立今日真實紀錄。`;
+        alertBox.classList.add("show");
+
+        speakEncouragement(`早安！新的一天 ${currentKey} 開始了，今日運動次數已歸零，準備好就可以開始抬腿囉！`);
+        renderDashboardAndTable();
       }
-      box.textContent = message;
     }
 
-    /**
-     * 核心發送函式：優先使用 POST + Bearer Header + JSON，若遇瀏覽器 CORS 限制自動切換 GET URL 備援
-     */
-    async function dispatchLineNotification(messageText, useMarkdown = true) {
-      const token = getActiveLineToken();
-      if (!token) {
-        showLineStatusFeedback('⚠️ 尚未設定 LINE Token，無法發送通知。', 'error');
+    function simulateNextDay() {
+      simulatedDayOffset += 1;
+      checkDateRollover("manual_simulate");
+      showToast(`已模擬跨入下一天：${getTodayDateKey()}`);
+    }
+
+    function resetSimulatedOffset() {
+      simulatedDayOffset = 0;
+      checkDateRollover("reset_offset");
+      showToast(`已恢復真實系統日期：${getTodayDateKey()}`);
+    }
+
+    // =========================================================================
+    // 3. 本地儲存與零假資料紀錄寫入引擎
+    // =========================================================================
+    function loadLocalData() {
+      try {
+        const savedSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+        if (savedSettings) {
+          appSettings = { ...appSettings, ...JSON.parse(savedSettings) };
+        }
+        if (!appSettings.firebaseUrl) appSettings.firebaseUrl = DEFAULT_FIREBASE_URL;
+        if (!appSettings.firebasePrefix) appSettings.firebasePrefix = DEFAULT_FIREBASE_PREFIX;
+      } catch (e) {
+        console.warn("讀取設定失敗", e);
+      }
+
+      try {
+        const savedRecords = localStorage.getItem(STORAGE_KEYS.RECORDS);
+        if (savedRecords) {
+          const parsed = JSON.parse(savedRecords);
+          rehabRecords = {};
+          Object.keys(parsed).forEach((dateKey) => {
+            const item = parsed[dateKey];
+            if (item && Number(item.count) > 0) {
+              rehabRecords[dateKey] = item;
+            }
+          });
+        }
+      } catch (e) {
+        rehabRecords = {};
+      }
+    }
+
+    function saveSettingsToLocal() {
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(appSettings));
+    }
+
+    function saveRecordsToLocal() {
+      localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(rehabRecords));
+    }
+
+    function calculateAverageAngle(anglesArray) {
+      if (!Array.isArray(anglesArray) || anglesArray.length === 0) return 0;
+      const sum = anglesArray.reduce((acc, val) => acc + Number(val || 0), 0);
+      return Math.round((sum / anglesArray.length) * 10) / 10;
+    }
+
+    async function recordCompletedLegRaise(peakAngleDeg) {
+      checkDateRollover("record_write");
+      const dateKey = getTodayDateKey();
+      const cleanAngle = Math.round(Number(peakAngleDeg) || appSettings.angleThreshold);
+
+      if (!rehabRecords[dateKey]) {
+        rehabRecords[dateKey] = {
+          date: dateKey,
+          count: 0,
+          angles: [],
+          avgAngle: 0,
+          goal: appSettings.dailyGoal,
+          goalReached: false,
+          lineNotified: false,
+          syncedToCloud: false,
+          updatedAt: new Date().toISOString()
+        };
+      }
+
+      const rec = rehabRecords[dateKey];
+      rec.count += 1;
+      rec.angles.push(cleanAngle);
+      rec.avgAngle = calculateAverageAngle(rec.angles);
+      rec.goal = appSettings.dailyGoal;
+      rec.updatedAt = new Date().toISOString();
+
+      const justReachedGoal = !rec.goalReached && rec.count >= appSettings.dailyGoal;
+      if (rec.count >= appSettings.dailyGoal) {
+        rec.goalReached = true;
+      }
+
+      saveRecordsToLocal();
+      renderDashboardAndTable();
+
+      if (justReachedGoal) {
+        speakEncouragement(
+          `太棒了！完成第 ${rec.count} 下，高度 ${cleanAngle} 度！恭喜達成今日目標，正在把好消息傳送給家屬！`,
+          true
+        );
+      } else {
+        const praises = [
+          `好棒！第 ${rec.count} 下，抬高了 ${cleanAngle} 度，繼續保持！`,
+          `真厲害！完成第 ${rec.count} 下，角度 ${cleanAngle} 度，腳步很有力喔！`,
+          `做得很好！第 ${rec.count} 下，抬腿 ${cleanAngle} 度，慢慢放下休息一下再來！`
+        ];
+        speakEncouragement(praises[rec.count % praises.length], true);
+      }
+
+      if (justReachedGoal && !rec.lineNotified) {
+        rec.lineNotified = true;
+        saveRecordsToLocal();
+        await sendDailyReportToLine(false);
+      }
+
+      await syncSingleDateToFirebase(dateKey);
+    }
+
+    // =========================================================================
+    // 4. Firebase Realtime Database 雲端即時雙向同步引擎
+    // =========================================================================
+    function setFirebaseBadge(type, text) {
+      const badge = document.getElementById("firebaseStatusBadge");
+      badge.className = "status-badge";
+      if (type === "ok") {
+        badge.classList.add("badge-cloud-ok");
+      } else if (type === "warn") {
+        badge.classList.add("badge-warn");
+      } else {
+        badge.classList.add("badge-local-only");
+      }
+      badge.textContent = text;
+    }
+
+    function normalizeFirebaseUrl(rawUrl) {
+      if (!rawUrl) return "";
+      let clean = rawUrl.trim();
+      const secondHttpIdx = clean.indexOf("https://", 8);
+      if (secondHttpIdx !== -1) {
+        clean = clean.slice(0, secondHttpIdx);
+      }
+      return clean.replace(/\/+$/, "");
+    }
+
+    async function initFirebaseAndSync(showFeedback = false) {
+      const dbUrl = normalizeFirebaseUrl(appSettings.firebaseUrl);
+      const prefix = (appSettings.firebasePrefix || DEFAULT_FIREBASE_PREFIX).trim().replace(/^\/+|\/+$/g, "");
+      const rulesBox = document.getElementById("firebaseRulesGuide");
+
+      if (!dbUrl) {
+        isFirebaseConnected = false;
+        firebaseDb = null;
+        rulesBox.style.display = "none";
+        setFirebaseBadge("local", "💾 僅本機儲存（未設定雲端網址）");
         return false;
       }
 
-      showLineStatusFeedback('⏳ 正在傳送 LINE 通知給家屬...', 'info');
-
-      // 方式 1：標準 POST JSON 發送
       try {
-        const response = await fetch(LINE_NOTIFY_API_URL, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            message: messageText,
-            markdown: useMarkdown
-          })
+        setFirebaseBadge("warn", "⏳ 連線 Firebase 中...");
+        if (firebaseApp) {
+          await firebaseApp.delete().catch(() => {});
+          firebaseApp = null;
+        }
+
+        firebaseApp = firebase.initializeApp({ databaseURL: dbUrl }, "rehabApp_" + Date.now());
+        firebaseDb = firebaseApp.database();
+
+        const snapshot = await firebaseDb.ref(prefix).once("value");
+        const cloudData = snapshot.val() || {};
+
+        Object.keys(cloudData).forEach((dateKey) => {
+          const cItem = cloudData[dateKey];
+          if (!cItem || Number(cItem.count) <= 0) return;
+
+          const lItem = rehabRecords[dateKey];
+          if (!lItem || Number(cItem.count) > Number(lItem.count)) {
+            const angles = Array.isArray(cItem.angles) ? cItem.angles : [];
+            rehabRecords[dateKey] = {
+              date: dateKey,
+              count: Number(cItem.count),
+              angles: angles,
+              avgAngle: cItem.avgAngle ? Number(cItem.avgAngle) : calculateAverageAngle(angles),
+              goal: Number(cItem.goal || appSettings.dailyGoal),
+              goalReached: Boolean(cItem.goalReached),
+              lineNotified: Boolean(cItem.lineNotified),
+              syncedToCloud: true,
+              updatedAt: cItem.updatedAt || new Date().toISOString()
+            };
+          }
         });
 
-        if (response.ok) {
-          return true;
+        saveRecordsToLocal();
+
+        const localDates = Object.keys(rehabRecords);
+        for (const dKey of localDates) {
+          if (rehabRecords[dKey].count > 0) {
+            await syncSingleDateToFirebase(dKey, true);
+          }
         }
-        console.warn('POST 回應非 2xx，嘗試 GET 備援:', response.status);
-      } catch (postErr) {
-        console.warn('POST 請求受阻（可能為 CORS），啟動 GET 備援:', postErr);
+
+        isFirebaseConnected = true;
+        rulesBox.style.display = "none";
+        setFirebaseBadge("ok", "☁️ 已連線 Firebase 即時同步");
+        document.getElementById("firebaseHelperText").textContent =
+          `✅ 已成功連線至 ${dbUrl}（路徑：/${prefix}），每次抬腿完成皆自動備份上雲端。`;
+        renderDashboardAndTable();
+
+        if (showFeedback) {
+          showToast(`☁️ Firebase 連線成功！已同步 ${localDates.length} 筆真實復健紀錄`);
+        }
+        return true;
+      } catch (err) {
+        console.error("Firebase 連線或權限錯誤：", err);
+        isFirebaseConnected = false;
+        const isPermDenied = String(err && err.message).toLowerCase().includes("permission");
+        setFirebaseBadge("warn", isPermDenied ? "⚠️ 雲端權限受限（已備份本機）" : "⚠️ 雲端連線異常（已備份本機）");
+        rulesBox.style.display = isPermDenied ? "block" : "none";
+        document.getElementById("firebaseHelperText").textContent = isPermDenied
+          ? "⚠️ Firebase 資料庫目前拒絕寫入（Permission Denied），請依下方提示到 Firebase Console 發布規則後再按同步："
+          : `⚠️ 暫時無法連線至雲端（${err.message || "網路異常"}），所有紀錄仍 100% 保存於本機。`;
+        renderDashboardAndTable();
+        if (showFeedback) {
+          showToast("⚠️ Firebase 權限未開啟，請依畫面下方規則設定發布");
+        }
+        return false;
+      }
+    }
+
+    async function syncSingleDateToFirebase(dateKey) {
+      const rec = rehabRecords[dateKey];
+      if (!rec || rec.count <= 0) return;
+
+      if (!firebaseDb) {
+        rec.syncedToCloud = false;
+        saveRecordsToLocal();
+        renderDashboardAndTable();
+        return;
       }
 
-      // 方式 2：GET Query String 備援（去除簡易 Markdown 符號維持純文字整潔）
-      const plainText = messageText.replace(/[#*`]/g, '');
-      const getUrl = `${LINE_NOTIFY_API_URL}?token=${encodeURIComponent(token)}&message=${encodeURIComponent(plainText)}`;
+      const prefix = (appSettings.firebasePrefix || DEFAULT_FIREBASE_PREFIX).trim().replace(/^\/+|\/+$/g, "");
+      try {
+        await firebaseDb.ref(`${prefix}/${dateKey}`).set({
+          date: rec.date,
+          count: rec.count,
+          angles: rec.angles,
+          avgAngle: rec.avgAngle,
+          goal: rec.goal,
+          goalReached: rec.goalReached,
+          lineNotified: rec.lineNotified,
+          updatedAt: rec.updatedAt
+        });
+        rec.syncedToCloud = true;
+        isFirebaseConnected = true;
+        document.getElementById("firebaseRulesGuide").style.display = "none";
+        setFirebaseBadge("ok", "☁️ 已連線 Firebase 即時同步");
+      } catch (err) {
+        console.error("單筆同步 Firebase 失敗：", err);
+        rec.syncedToCloud = false;
+        document.getElementById("firebaseRulesGuide").style.display = "block";
+        setFirebaseBadge("warn", "⚠️ 雲端權限受限（已備份本機）");
+      }
+      saveRecordsToLocal();
+      renderDashboardAndTable();
+    }
+
+    async function saveAndConnectFirebase(showFeedback = true) {
+      const urlVal = normalizeFirebaseUrl(document.getElementById("firebaseUrlInput").value);
+      const prefixVal = document.getElementById("firebasePrefixInput").value.trim() || DEFAULT_FIREBASE_PREFIX;
+      appSettings.firebaseUrl = urlVal;
+      appSettings.firebasePrefix = prefixVal;
+      document.getElementById("firebaseUrlInput").value = urlVal;
+      document.getElementById("firebasePrefixInput").value = prefixVal;
+      saveSettingsToLocal();
+      await initFirebaseAndSync(showFeedback);
+    }
+
+    async function pullFromFirebase() {
+      await initFirebaseAndSync(true);
+    }
+
+    function restoreDefaultFirebaseUrl() {
+      document.getElementById("firebaseUrlInput").value = DEFAULT_FIREBASE_URL;
+      appSettings.firebaseUrl = DEFAULT_FIREBASE_URL;
+      saveSettingsToLocal();
+      initFirebaseAndSync(true);
+    }
+
+    // =========================================================================
+    // 5. LINE Notify 家屬推播引擎
+    // =========================================================================
+    async function postLineNotifyMessage(messageText, useMarkdown = true) {
+      const token = (appSettings.lineToken || "").trim();
+      if (!token) {
+        showToast("⚠️ 請先輸入 LINE Notify Token！");
+        return false;
+      }
 
       try {
-        const getResp = await fetch(getUrl, { method: 'GET' });
-        if (getResp.ok) {
-          return true;
-        }
-        throw new Error(`HTTP ${getResp.status}`);
-      } catch (getErr) {
-        // 最後一層 no-cors ping 備援（針對不回傳 CORS header 但實際接收請求的端點）
+        const res = await fetch(LINE_API_ENDPOINT, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ message: messageText, markdown: useMarkdown })
+        });
+        if (res.ok) return true;
+        throw new Error(`HTTP ${res.status}`);
+      } catch (err) {
         try {
-          await fetch(getUrl, { method: 'GET', mode: 'no-cors' });
+          const plainMsg = messageText.replace(/[*#`]/g, "");
+          const fallbackUrl = `${LINE_API_ENDPOINT}?token=${encodeURIComponent(token)}&message=${encodeURIComponent(plainMsg)}`;
+          await fetch(fallbackUrl, { method: "GET", mode: "no-cors" });
           return true;
-        } catch (finalErr) {
-          console.error('LINE 通知發送失敗:', finalErr);
+        } catch (fallbackErr) {
           return false;
         }
       }
     }
 
-    /**
-     * 測試發送按鈕
-     */
-    async function sendLineTestMessage() {
-      const todayKey = getTodayDateKey();
-      const timeStr = getCurrentTimeString();
-      const msg = `# 🔔 銀髮活力復健站 - 連線測試\n- **測試日期**：${todayKey} (${getChineseWeekday(todayKey)})\n- **測試時間**：${timeStr}\n- **狀態**：家屬通知連線正常！`;
+    async function sendDailyReportToLine(isManual = false) {
+      checkDateRollover("line_report");
+      const dateKey = getTodayDateKey();
+      const rec = rehabRecords[dateKey];
 
-      const ok = await dispatchLineNotification(msg, true);
-      if (ok) {
-        showLineStatusFeedback(`✅ 測試通知已成功發送給家屬！(${timeStr})`, 'success');
-      } else {
-        showLineStatusFeedback('❌ 傳送失敗，請檢查網路連線或確認 LINE Token 是否正確。', 'error');
-      }
-    }
-
-    /**
-     * 傳送今日復健報表給家屬（達標自動觸發 或 手動點擊觸發）
-     */
-    async function sendDailyReportToLine(isAutoTriggered = false) {
-      const todayKey = getTodayDateKey();
-      const rec = getRecordForDate(todayKey);
-      const goal = getDailyGoal();
-      const isMet = rec.totalCount >= goal;
-      const avgAngleDisplay = rec.avgAngle !== null ? `${rec.avgAngle}°` : '尚無資料';
-      const lastTimeDisplay = rec.updatedAt || getCurrentTimeString();
-
-      const titlePrefix = isAutoTriggered
-        ? '🎉 【達標快報】長輩已完成今日復健目標！'
-        : '📋 【銀髮活力復健站】今日坐姿抬腿運動報表';
-
-      const reportMarkdown = [
-        `# ${titlePrefix}`,
-        `- **運動日期**：${todayKey} (${getChineseWeekday(todayKey)})`,
-        `- **完成次數**：${rec.totalCount} 次 / 目標 ${goal} 次（左腳 ${rec.leftCount} 次、右腳 ${rec.rightCount} 次）`,
-        `- **平均抬腿高度**：\`${avgAngleDisplay}\``,
-        `- **最後運動時間**：${lastTimeDisplay}`,
-        `- **達標狀態**：${isMet ? '*已達成今日目標！*' : '進行中'}`
-      ].join('\n');
-
-      const ok = await dispatchLineNotification(reportMarkdown, true);
-      const sentTime = getCurrentTimeString();
-
-      if (ok) {
-        const badge = document.getElementById('lineAutoSentBadge');
-        badge.textContent = isAutoTriggered ? `✅ 達標已自動傳送 (${sentTime})` : `✅ 已傳送 (${sentTime})`;
-        badge.className = 'px-2.5 py-1 rounded-xl bg-emerald-100 text-emeraldDeep font-black text-xs sm:text-sm border border-emerald-400';
-
-        showLineStatusFeedback(
-          isAutoTriggered
-            ? `🎉 恭喜達標！系統已自動將今日運動報表傳送給家屬 (${sentTime})`
-            : `✅ 今日復健報表已成功傳送給家屬！(${sentTime})`,
-          'success'
-        );
-      } else {
-        showLineStatusFeedback('❌ 報表傳送失敗，請確認網路或 LINE Token 設定。', 'error');
-      }
-    }
-
-    /**
-     * ============================================================================
-     * 4. 全過程即時中文語音鼓勵（Web Speech API zh-TW）
-     * ============================================================================
-     */
-    let isVoiceMuted = false;
-    let celebrationTimeout = null;
-    let lastMidCheerTimestamp = 0;
-
-    const MID_HOLD_CHEERS = [
-      '很好喔，再撐一下下！',
-      '腿抬得很穩，加油！',
-      '姿勢很棒，繼續保持！',
-      '很有力氣喔，再停半秒！'
-    ];
-
-    const REP_COMPLETE_PRAISES = [
-      '做得真好，肌力越來越強了！',
-      '保持這個節奏，阿公阿嬤很厲害喔！',
-      '動作非常標準，繼續加油！',
-      '太棒了，雙腿越來越有力氣！',
-      '表現一級棒，給您拍拍手！'
-    ];
-
-    function toggleVoiceMute() {
-      isVoiceMuted = !isVoiceMuted;
-      const iconEl = document.getElementById('muteIcon');
-      const textEl = document.getElementById('muteText');
-      if (isVoiceMuted) {
-        iconEl.textContent = '🔇';
-        textEl.textContent = '語音靜音';
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-        }
-      } else {
-        iconEl.textContent = '🔊';
-        textEl.textContent = '語音開啟';
-        speakText('語音鼓勵已開啟，我們一起加油！', true);
-      }
-    }
-
-    function speakText(message, interrupt = true) {
-      if (isVoiceMuted) return;
-      if (!('speechSynthesis' in window)) return;
-      try {
-        if (interrupt) {
-          window.speechSynthesis.cancel();
-        } else if (window.speechSynthesis.speaking) {
-          return; // 若正在播報重要鼓勵，不打斷
-        }
-        const utterance = new SpeechSynthesisUtterance(message);
-        utterance.lang = 'zh-TW';
-        utterance.rate = 0.94;
-        utterance.pitch = 1.06;
-        window.speechSynthesis.speak(utterance);
-      } catch (e) {
-        console.warn('語音播報略過:', e);
-      }
-    }
-
-    /**
-     * 抬腿進行中（達到門檻並停留確認期間）給長輩即時加油打氣
-     */
-    function triggerMidLiftEncouragement() {
-      const now = Date.now();
-      if (now - lastMidCheerTimestamp < 2600) return; // 節流避免連續重疊播報
-      lastMidCheerTimestamp = now;
-      const cheer = MID_HOLD_CHEERS[Math.floor(Math.random() * MID_HOLD_CHEERS.length)];
-      speakText(cheer, false);
-    }
-
-    function triggerEncouragementFeedback(side, totalToday, angleDeg, justReachedGoal) {
-      const sideLabel = side === 'left' ? '左腳' : '右腳';
-      const goal = getDailyGoal();
-      const randomPraise = REP_COMPLETE_PRAISES[(totalToday - 1) % REP_COMPLETE_PRAISES.length];
-
-      let displayMsg = `太棒了！${sideLabel}抬高 ${angleDeg}°，第 ${totalToday} 次！`;
-      let voiceMsg = `第 ${totalToday} 下完成，${sideLabel}抬高 ${angleDeg} 度，${randomPraise}`;
-
-      if (justReachedGoal) {
-        displayMsg = `🎉 恭喜達成今日目標 ${goal} 次！已自動通知家人！`;
-        voiceMsg = `恭喜達成今日復健目標 ${goal} 次！已自動將今日運動報表傳送給家人囉！`;
-      } else if (totalToday > goal) {
-        displayMsg = `🌟 超越目標！已完成第 ${totalToday} 次（${angleDeg}°）！`;
-        voiceMsg = `第 ${totalToday} 下完成，抬高 ${angleDeg} 度，您已經超越今日目標了，真是太厲害！`;
-      }
-
-      const popup = document.getElementById('celebrationPopup');
-      const card = document.getElementById('celebrationCard');
-      const textEl = document.getElementById('celebrationText');
-
-      textEl.textContent = displayMsg;
-      popup.classList.remove('hidden');
-      card.classList.remove('animate-celebrate');
-      void card.offsetWidth;
-      card.classList.add('animate-celebrate');
-
-      if (celebrationTimeout) clearTimeout(celebrationTimeout);
-      celebrationTimeout = setTimeout(() => {
-        popup.classList.add('hidden');
-      }, 2800);
-
-      speakText(voiceMsg, true);
-    }
-
-    /**
-     * ============================================================================
-     * 5. MediaPipe Pose 坐姿抬腿偵測與狀態機（三段高度門檻 + 峰值角度追蹤）
-     * ============================================================================
-     */
-    const SENSITIVITY_PRESETS = [
-      { name: '輕鬆 (30°)', liftAngleDeg: 30, resetAngleDeg: 20 },
-      { name: '標準 (42°)', liftAngleDeg: 42, resetAngleDeg: 28 },
-      { name: '進階 (55°)', liftAngleDeg: 55, resetAngleDeg: 36 }
-    ];
-    let currentSensitivityIdx = 1; // 預設標準 42°
-
-    function cycleSensitivity() {
-      currentSensitivityIdx = (currentSensitivityIdx + 1) % SENSITIVITY_PRESETS.length;
-      document.getElementById('sensitivityLabel').textContent = SENSITIVITY_PRESETS[currentSensitivityIdx].name;
-      resetLegStateMachines();
-    }
-
-    const legTracker = {
-      left: { state: 'IDLE', holdFrames: 0, currentAngle: 0, peakAngle: 0, isRaised: false, cheeredThisRep: false },
-      right: { state: 'IDLE', holdFrames: 0, currentAngle: 0, peakAngle: 0, isRaised: false, cheeredThisRep: false }
-    };
-
-    const HOLD_FRAMES_REQUIRED = 6; // 穩定維持約 0.25 秒確認
-
-    function resetLegStateMachines() {
-      legTracker.left = { state: 'IDLE', holdFrames: 0, currentAngle: 0, peakAngle: 0, isRaised: false, cheeredThisRep: false };
-      legTracker.right = { state: 'IDLE', holdFrames: 0, currentAngle: 0, peakAngle: 0, isRaised: false, cheeredThisRep: false };
-    }
-
-    /**
-     * 計算大腿相對於坐姿自然垂放基準的抬升高度角度（度數 °）
-     * 坐姿垂放約 0~18°，水平抬平約 65~80°
-     */
-    function calculateThighLiftAngle(hip, knee) {
-      const dx = Math.abs(knee.x - hip.x);
-      const dy = knee.y - hip.y;
-      const rawDeg = (Math.atan2(dx, dy) * 180) / Math.PI;
-      // 扣除坐姿自然前傾基準約 22 度，使角度直覺對應實際抬腿高度 (0° ~ 90°+)
-      const liftDeg = Math.max(0, Math.round(rawDeg - 22));
-      return liftDeg;
-    }
-
-    /**
-     * 更新單腳狀態機（含進行中加油語音與峰值角度紀錄）
-     */
-    function updateSingleLegState(side, hip, knee) {
-      const tracker = legTracker[side];
-      const preset = SENSITIVITY_PRESETS[currentSensitivityIdx];
-
-      if (!hip || !knee || (hip.visibility ?? 1) < 0.45 || (knee.visibility ?? 1) < 0.45) {
+      if (!rec || rec.count <= 0) {
+        showToast("⚠️ 今日尚未有實際復健紀錄，無法傳送空報表給家屬！");
         return;
       }
 
-      const angle = calculateThighLiftAngle(hip, knee);
-      tracker.currentAngle = angle;
+      const elderName = (appSettings.elderName || "親愛的長輩").trim();
+      const statusText = rec.count >= appSettings.dailyGoal ? "🎉 已達成今日復健目標！" : "💪 持續努力復健中";
+      const reportMarkdown = [
+        `# 🦵 銀髮活力復健日報`,
+        `- **長輩姓名**：${elderName}`,
+        `- **復健日期**：\`${dateKey}\``,
+        `- **完成次數**：**${rec.count} 下**（每日目標：${appSettings.dailyGoal} 下）`,
+        `- **平均抬腿高度**：**${rec.avgAngle}°**`,
+        `- **運動狀態**：*${statusText}*`
+      ].join("\n");
 
-      if (tracker.state === 'IDLE') {
-        tracker.isRaised = false;
-        if (angle >= preset.liftAngleDeg) {
-          tracker.holdFrames += 1;
-          tracker.peakAngle = Math.max(tracker.peakAngle, angle);
-
-          // 剛達到高度門檻正在停留確認時，給予長輩即時加油語音
-          if (tracker.holdFrames === 2 && !tracker.cheeredThisRep) {
-            tracker.cheeredThisRep = true;
-            triggerMidLiftEncouragement();
-          }
-
-          if (tracker.holdFrames >= HOLD_FRAMES_REQUIRED) {
-            // 達標！完成一次真實抬腿動作，寫入當次峰值角度
-            const finalPeak = Math.max(tracker.peakAngle, angle, preset.liftAngleDeg);
-            tracker.state = 'COUNTED_WAIT_LOWER';
-            tracker.isRaised = true;
-            tracker.holdFrames = 0;
-            recordLegRaiseAutoSave(side, finalPeak);
-          }
-        } else {
-          tracker.holdFrames = Math.max(0, tracker.holdFrames - 1);
-          if (tracker.holdFrames === 0) {
-            tracker.peakAngle = 0;
-            tracker.cheeredThisRep = false;
-          }
-        }
-      } else if (tracker.state === 'COUNTED_WAIT_LOWER') {
-        tracker.isRaised = angle >= preset.resetAngleDeg;
-        if (angle <= preset.resetAngleDeg) {
-          tracker.holdFrames += 1;
-          if (tracker.holdFrames >= 4) {
-            tracker.state = 'IDLE';
-            tracker.holdFrames = 0;
-            tracker.peakAngle = 0;
-            tracker.isRaised = false;
-            tracker.cheeredThisRep = false;
-          }
-        } else {
-          tracker.holdFrames = 0;
-        }
+      const ok = await postLineNotifyMessage(reportMarkdown, true);
+      if (ok) {
+        rec.lineNotified = true;
+        saveRecordsToLocal();
+        await syncSingleDateToFirebase(dateKey);
+        renderDashboardAndTable();
+        showToast(isManual ? "✅ 已成功將今日復健報表傳送給家屬！" : "🎉 達成目標！已自動傳送報表給家屬！");
+      } else {
+        showToast("❌ LINE 報表發送失敗，請檢查 Token 或網路連線");
       }
     }
 
-    /**
-     * ============================================================================
-     * 6. 攝影機啟動、MediaPipe Pose 初始化與 Canvas 骨架繪製
-     * ============================================================================
-     */
-    let poseInstance = null;
-    let cameraInstance = null;
-    let isCameraRunning = false;
+    async function sendTestLineMessage() {
+      const dateKey = getTodayDateKey();
+      const elderName = (appSettings.elderName || "親愛的長輩").trim();
+      const testMsg = `# 🔔 銀髮復健站連線測試\n- **長輩**：${elderName}\n- **日期**：\`${dateKey}\`\n- **狀態**：*家屬通知功能連線正常！*`;
+      const ok = await postLineNotifyMessage(testMsg, true);
+      showToast(ok ? "✅ 測試訊息已發送至家屬 LINE！" : "❌ 測試發送失敗，請確認 Token 是否正確");
+    }
 
-    const videoEl = document.getElementById('inputVideo');
-    const canvasEl = document.getElementById('outputCanvas');
-    const canvasCtx = canvasEl.getContext('2d');
+    function saveLineSettings() {
+      appSettings.lineToken = document.getElementById("lineTokenInput").value.trim();
+      appSettings.elderName = document.getElementById("elderNameInput").value.trim() || "親愛的長輩";
+      saveSettingsToLocal();
+      showToast("✅ 家屬 LINE 通知設定已儲存！");
+    }
 
-    async function startCameraDetection() {
-      const startBtn = document.getElementById('startCameraBtn');
-      const statusBadge = document.getElementById('cameraStatusBadge');
-      const overlayTitle = document.getElementById('overlayTitle');
-      const overlayDesc = document.getElementById('overlayDesc');
+    function toggleTokenVisibility() {
+      const input = document.getElementById("lineTokenInput");
+      const btn = document.getElementById("toggleTokenVisBtn");
+      if (input.type === "password") {
+        input.type = "text";
+        btn.textContent = "🙈 隱藏";
+      } else {
+        input.type = "password";
+        btn.textContent = "👁️ 顯示";
+      }
+    }
 
-      startBtn.disabled = true;
-      startBtn.textContent = '⏳ 正在啟動鏡頭與 AI 偵測...';
-      statusBadge.textContent = '啟動中...';
+    // =========================================================================
+    // 6. 中文語音教練鼓勵系統
+    // =========================================================================
+    function speakEncouragement(text, interrupt = false) {
+      document.getElementById("coachSpeechText").textContent = `📣 ${text}`;
+      if (!appSettings.voiceEnabled || !("speechSynthesis" in window)) return;
 
       try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error('您的瀏覽器不支援攝影機功能，請使用新版 Chrome、Safari 或 Edge，或使用右側「模擬抬腿測試」。');
+        if (interrupt) window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "zh-TW";
+        utterance.rate = 0.95;
+        utterance.pitch = 1.05;
+        window.speechSynthesis.speak(utterance);
+      } catch (e) {}
+    }
+
+    function toggleVoice() {
+      appSettings.voiceEnabled = !appSettings.voiceEnabled;
+      saveSettingsToLocal();
+      const btn = document.getElementById("voiceToggleBtn");
+      btn.textContent = appSettings.voiceEnabled ? "🔊 語音鼓勵：開啟" : "🔇 語音鼓勵：靜音";
+      if (appSettings.voiceEnabled) {
+        speakEncouragement("語音鼓勵已開啟，我們一起加油！", true);
+      } else if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    }
+
+    // =========================================================================
+    // 7. 高密度下肢骨架插值繪圖 ＋ 正面/側面雙引擎抬腿偵測演算法
+    // =========================================================================
+    function buildDenseLegNodes(hip, knee, ankle, heel, footIndex) {
+      const points = [];
+      points.push({ x: hip.x, y: hip.y, type: "joint", label: "髖" });
+      points.push({ x: knee.x, y: knee.y, type: "joint", label: "膝" });
+      points.push({ x: ankle.x, y: ankle.y, type: "joint", label: "踝" });
+      if (heel) points.push({ x: heel.x, y: heel.y, type: "foot", label: "跟" });
+      if (footIndex) points.push({ x: footIndex.x, y: footIndex.y, type: "foot", label: "趾" });
+
+      [0.25, 0.5, 0.75].forEach((t) => {
+        points.push({
+          x: hip.x + (knee.x - hip.x) * t,
+          y: hip.y + (knee.y - hip.y) * t,
+          type: "dense"
+        });
+      });
+
+      [0.25, 0.5, 0.75].forEach((t) => {
+        points.push({
+          x: knee.x + (ankle.x - knee.x) * t,
+          y: knee.y + (ankle.y - knee.y) * t,
+          type: "dense"
+        });
+      });
+
+      if (heel && footIndex) {
+        points.push({ x: (ankle.x + footIndex.x) * 0.5, y: (ankle.y + footIndex.y) * 0.5, type: "dense" });
+        points.push({ x: (heel.x + footIndex.x) * 0.5, y: (heel.y + footIndex.y) * 0.5, type: "dense" });
+        points.push({ x: (ankle.x + heel.x) * 0.5, y: (ankle.y + heel.y) * 0.5, type: "dense" });
+        points.push({
+          x: (ankle.x + heel.x + footIndex.x) / 3,
+          y: (ankle.y + heel.y + footIndex.y) / 3,
+          type: "dense"
+        });
+      }
+
+      return points;
+    }
+
+    function drawDenseLegSkeleton(ctx, width, height, lm, isLeft, isRaised) {
+      const hip = lm[isLeft ? 23 : 24];
+      const knee = lm[isLeft ? 25 : 26];
+      const ankle = lm[isLeft ? 27 : 28];
+      const heel = lm[isLeft ? 29 : 30];
+      const footIndex = lm[isLeft ? 31 : 32];
+
+      if (!hip || !knee || (hip.visibility < 0.25 && knee.visibility < 0.25)) return 0;
+
+      const denseNodes = buildDenseLegNodes(hip, knee, ankle, heel, footIndex);
+
+      const mainStroke = isRaised ? "#22C55E" : "#FBBF24";
+      const subStroke = isRaised ? "#86EFAC" : "#FDE68A";
+      const nodeFill = isRaised ? "#16A34A" : "#EA580C";
+
+      ctx.save();
+
+      ctx.strokeStyle = mainStroke;
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(hip.x * width, hip.y * height);
+      ctx.lineTo(knee.x * width, knee.y * height);
+      if (ankle && ankle.visibility > 0.2) {
+        ctx.lineTo(ankle.x * width, ankle.y * height);
+      }
+      ctx.stroke();
+
+      if (ankle && heel && footIndex && ankle.visibility > 0.2) {
+        ctx.strokeStyle = subStroke;
+        ctx.lineWidth = 4;
+        ctx.fillStyle = isRaised ? "rgba(34, 197, 94, 0.28)" : "rgba(251, 191, 36, 0.22)";
+        ctx.beginPath();
+        ctx.moveTo(ankle.x * width, ankle.y * height);
+        ctx.lineTo(heel.x * width, heel.y * height);
+        ctx.lineTo(footIndex.x * width, footIndex.y * height);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      denseNodes.forEach((pt) => {
+        const px = pt.x * width;
+        const py = pt.y * height;
+        const radius = pt.type === "joint" ? 8 : pt.type === "foot" ? 6 : 4.5;
+
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.fillStyle = pt.type === "joint" ? "#FFFFFF" : nodeFill;
+        ctx.fill();
+        ctx.lineWidth = pt.type === "joint" ? 3.5 : 2;
+        ctx.strokeStyle = mainStroke;
+        ctx.stroke();
+      });
+
+      ctx.restore();
+      return denseNodes.length;
+    }
+
+    function computeHybridLegLiftAngle(hip, knee, ankle, footIndex, isLeft) {
+      if (!hip || !knee || hip.visibility < 0.25 || knee.visibility < 0.25) return 0;
+
+      const dx = Math.abs(knee.x - hip.x);
+      const dy = hip.y - knee.y;
+      const sideAngle = Math.atan2(dy, Math.max(dx, 0.04)) * (180 / Math.PI) + 20;
+
+      const thighLen = Math.max(0.08, Math.hypot(knee.x - hip.x, knee.y - hip.y));
+      const kneeLiftRatio = (hip.y - knee.y) / thighLen;
+
+      let shinLiftBonus = 0;
+      if (ankle && ankle.visibility > 0.2) {
+        const kneeToAnkleY = knee.y - ankle.y;
+        shinLiftBonus = Math.max(0, (kneeToAnkleY / thighLen + 0.85) * 28);
+      }
+      if (footIndex && footIndex.visibility > 0.2 && ankle) {
+        const toeUp = (ankle.y - footIndex.y) / thighLen;
+        if (toeUp > 0) shinLiftBonus += toeUp * 12;
+      }
+
+      const frontAngle = (kneeLiftRatio + 0.65) * 42 + shinLiftBonus;
+      const combined = Math.max(sideAngle, frontAngle);
+      return Math.max(0, Math.min(90, Math.round(combined)));
+    }
+
+    function onPoseResults(results) {
+      const canvas = document.getElementById("outputCanvas");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width;
+      const H = canvas.height;
+
+      ctx.save();
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(results.image, 0, 0, W, H);
+
+      if (!results.poseLandmarks) {
+        document.getElementById("hudAnglePill").textContent = "目前抬腿幅度：未偵測到下肢";
+        document.getElementById("hudNodesChip").textContent = "下肢節點追蹤：0 個節點（請將鏡頭稍微往下對準雙腿）";
+        ctx.restore();
+        return;
+      }
+
+      const lm = results.poseLandmarks;
+
+      const leftAngle = computeHybridLegLiftAngle(lm[23], lm[25], lm[27], lm[31], true);
+      const rightAngle = computeHybridLegLiftAngle(lm[24], lm[26], lm[28], lm[32], false);
+
+      const threshold = Number(appSettings.angleThreshold);
+      const leftRaised = leftAngle >= threshold;
+      const rightRaised = rightAngle >= threshold;
+
+      const leftNodesCount = drawDenseLegSkeleton(ctx, W, H, lm, true, leftRaised);
+      const rightNodesCount = drawDenseLegSkeleton(ctx, W, H, lm, false, rightRaised);
+      const totalTrackedNodes = leftNodesCount + rightNodesCount;
+
+      if (lm[23] && lm[24] && lm[23].visibility > 0.25 && lm[24].visibility > 0.25) {
+        ctx.strokeStyle = "#38BDF8";
+        ctx.lineWidth = 4;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(lm[23].x * W, lm[23].y * H);
+        ctx.lineTo(lm[24].x * W, lm[24].y * H);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      const activeIsLeft = leftAngle >= rightAngle;
+      const activeAngle = activeIsLeft ? leftAngle : rightAngle;
+      const legLabel = activeIsLeft ? "左腳" : "右腳";
+      const isAboveThreshold = activeAngle >= threshold;
+
+      const anglePill = document.getElementById("hudAnglePill");
+      const legPill = document.getElementById("hudLegPill");
+      anglePill.textContent = `左腳 ${leftAngle}° ｜ 右腳 ${rightAngle}°（門檻 ${threshold}°）`;
+      legPill.textContent = isAboveThreshold ? `✅ ${legLabel}達標停留中！` : `偵測中：${legLabel} (${activeAngle}°)`;
+      document.getElementById("hudNodesChip").textContent =
+        `已鎖定下肢高密度追蹤點：${totalTrackedNodes} 個節點（含大腿・膝・小腿・足部三角網）`;
+
+      if (isAboveThreshold) {
+        anglePill.classList.add("active-green");
+      } else {
+        anglePill.classList.remove("active-green");
+      }
+
+      const nowMs = performance.now();
+      const holdBar = document.getElementById("holdProgressBar");
+
+      if (isAboveThreshold) {
+        if (activeAngle > currentPeakAngle) {
+          currentPeakAngle = activeAngle;
         }
 
-        if (typeof Pose === 'undefined' || typeof Camera === 'undefined') {
-          throw new Error('AI 姿勢偵測模組載入失敗，請確認網路連線，或先使用右側「模擬抬腿測試」。');
+        if (!isLegRaised) {
+          if (!holdStartTimestamp) {
+            holdStartTimestamp = nowMs;
+            if (!encouragementSpokenDuringHold) {
+              encouragementSpokenDuringHold = true;
+              speakEncouragement("很好喔，感應到腳抬起來了，穩住一下下！");
+            }
+          }
+
+          const elapsed = nowMs - holdStartTimestamp;
+          const pct = Math.min(100, (elapsed / HOLD_REQUIRED_MS) * 100);
+          holdBar.style.width = `${pct}%`;
+
+          if (elapsed >= HOLD_REQUIRED_MS) {
+            isLegRaised = true;
+            holdBar.style.width = "100%";
+            recordCompletedLegRaise(currentPeakAngle);
+          }
         }
+      } else if (activeAngle < threshold - 6) {
+        isLegRaised = false;
+        holdStartTimestamp = null;
+        currentPeakAngle = 0;
+        encouragementSpokenDuringHold = false;
+        holdBar.style.width = "0%";
+      }
+
+      ctx.restore();
+    }
+
+    async function startCamera() {
+      if (isCameraRunning) return;
+      const videoEl = document.getElementById("inputVideo");
+      const badge = document.getElementById("poseStateBadge");
+
+      try {
+        badge.className = "status-badge badge-warn";
+        badge.textContent = "⏳ 正在啟動高密度姿態模型...";
 
         if (!poseInstance) {
           poseInstance = new Pose({
             locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
           });
-
           poseInstance.setOptions({
             modelComplexity: 1,
             smoothLandmarks: true,
             enableSegmentation: false,
-            minDetectionConfidence: 0.55,
-            minTrackingConfidence: 0.55
+            minDetectionConfidence: 0.4,
+            minTrackingConfidence: 0.4
           });
-
           poseInstance.onResults(onPoseResults);
         }
 
@@ -1175,381 +1730,239 @@
         });
 
         await cameraInstance.start();
-
         isCameraRunning = true;
-        resetLegStateMachines();
 
-        document.getElementById('cameraOverlay').classList.add('hidden');
-        document.getElementById('livePostureBar').classList.remove('hidden');
-        document.getElementById('stopCameraBtn').disabled = false;
-        statusBadge.textContent = '🟢 鏡頭偵測中';
-        statusBadge.className = 'px-3 py-1.5 rounded-xl bg-emerald-100 text-emeraldDeep font-black text-base border border-emerald-400';
+        document.getElementById("cameraPlaceholder").classList.add("hidden");
+        document.getElementById("startCamBtn").style.display = "none";
+        document.getElementById("stopCamBtn").style.display = "inline-flex";
+        badge.className = "status-badge badge-done";
+        badge.textContent = "🟢 30節點下肢追蹤中（請穩坐抬腿）";
 
-        speakText('歡迎開始復健運動！請在椅子上坐穩，雙手扶好兩側，慢慢輪流把腳抬高喔！', true);
-      } catch (error) {
-        console.error('攝影機啟動錯誤:', error);
-        isCameraRunning = false;
-        startBtn.disabled = false;
-        startBtn.textContent = '🔄 重新嘗試開啟攝影機';
-
-        statusBadge.textContent = '⚠️ 無法開啟鏡頭';
-        statusBadge.className = 'px-3 py-1.5 rounded-xl bg-red-100 text-red-800 font-black text-base';
-
-        overlayTitle.textContent = '無法存取攝影機';
-        overlayDesc.innerHTML = `
-          <span class="text-amber-300 font-bold block mb-2">${error.message || '請確認已允許瀏覽器使用攝影機權限，且鏡頭未被其他程式佔用。'}</span>
-          您現在仍可直接使用右側的「🧪 模擬抬腿測試區」體驗完整功能！
-        `;
+        speakEncouragement("鏡頭已開啟！請穩穩坐在椅子上，慢慢把腳抬高，加油！", true);
+      } catch (err) {
+        console.error("無法開啟攝影機：", err);
+        badge.className = "status-badge badge-warn";
+        badge.textContent = "❌ 無法存取鏡頭（可使用右側模擬按鈕）";
+        showToast("❌ 無法開啟鏡頭，請確認瀏覽器已允許攝影機權限");
       }
     }
 
-    function stopCameraDetection() {
+    function stopCamera() {
       isCameraRunning = false;
       if (cameraInstance) {
-        try {
-          cameraInstance.stop();
-        } catch (e) {
-          console.warn(e);
-        }
+        cameraInstance.stop();
+        cameraInstance = null;
       }
-      resetLegStateMachines();
+      isLegRaised = false;
+      holdStartTimestamp = null;
+      document.getElementById("holdProgressBar").style.width = "0%";
+      document.getElementById("cameraPlaceholder").classList.remove("hidden");
+      document.getElementById("startCamBtn").style.display = "inline-flex";
+      document.getElementById("stopCamBtn").style.display = "none";
 
-      const startBtn = document.getElementById('startCameraBtn');
-      startBtn.disabled = false;
-      startBtn.textContent = '▶ 繼續開啟攝影機';
-
-      document.getElementById('overlayTitle').textContent = '攝影機已暫停';
-      document.getElementById('overlayDesc').textContent = '休息一下！準備好時請點擊下方按鈕繼續進行坐姿抬腿訓練。';
-      document.getElementById('cameraOverlay').classList.remove('hidden');
-      document.getElementById('livePostureBar').classList.add('hidden');
-      document.getElementById('stopCameraBtn').disabled = true;
-
-      const statusBadge = document.getElementById('cameraStatusBadge');
-      statusBadge.textContent = '已暫停';
-      statusBadge.className = 'px-3 py-1.5 rounded-xl bg-stone-200 text-stone-800 font-bold text-base';
+      const badge = document.getElementById("poseStateBadge");
+      badge.className = "status-badge badge-local-only";
+      badge.textContent = "待機中（鏡頭已關閉）";
+      speakEncouragement("鏡頭已關閉，辛苦囉，記得多喝溫開水休息一下！", true);
     }
 
-    function onPoseResults(results) {
-      if (canvasEl.width !== results.image.width || canvasEl.height !== results.image.height) {
-        canvasEl.width = results.image.width;
-        canvasEl.height = results.image.height;
-      }
-
-      const w = canvasEl.width;
-      const h = canvasEl.height;
-
-      canvasCtx.save();
-      canvasCtx.clearRect(0, 0, w, h);
-      canvasCtx.drawImage(results.image, 0, 0, w, h);
-
-      if (results.poseLandmarks) {
-        const lm = results.poseLandmarks;
-        const leftHip = lm[23];
-        const rightHip = lm[24];
-        const leftKnee = lm[25];
-        const rightKnee = lm[26];
-        const leftAnkle = lm[27];
-        const rightAnkle = lm[28];
-
-        updateSingleLegState('left', leftHip, leftKnee);
-        updateSingleLegState('right', rightHip, rightKnee);
-
-        drawBoneSegment(leftHip, rightHip, '#FFFFFF', 5, w, h);
-
-        const leftColor = legTracker.left.isRaised ? '#22C55E' : '#FB923C';
-        drawBoneSegment(leftHip, leftKnee, leftColor, 8, w, h);
-        drawBoneSegment(leftKnee, leftAnkle, leftColor, 7, w, h);
-
-        const rightColor = legTracker.right.isRaised ? '#22C55E' : '#38BDF8';
-        drawBoneSegment(rightHip, rightKnee, rightColor, 8, w, h);
-        drawBoneSegment(rightKnee, rightAnkle, rightColor, 7, w, h);
-
-        drawJointPoint(leftHip, '#FFFFFF', 9, w, h);
-        drawJointPoint(rightHip, '#FFFFFF', 9, w, h);
-        drawJointPoint(leftKnee, leftColor, legTracker.left.isRaised ? 15 : 11, w, h);
-        drawJointPoint(rightKnee, rightColor, legTracker.right.isRaised ? 15 : 11, w, h);
-        drawJointPoint(leftAnkle, leftColor, 10, w, h);
-        drawJointPoint(rightAnkle, rightColor, 10, w, h);
-
-        drawUnmirroredAngleTag(leftKnee, `左腳 ${legTracker.left.currentAngle}°`, legTracker.left.isRaised, w, h);
-        drawUnmirroredAngleTag(rightKnee, `右腳 ${legTracker.right.currentAngle}°`, legTracker.right.isRaised, w, h);
-
-        updateLivePostureBar();
-      }
-
-      canvasCtx.restore();
+    function simulateLegRaise() {
+      const base = Number(appSettings.angleThreshold);
+      const simulatedAngle = base + Math.floor(Math.random() * 14) + 5;
+      recordCompletedLegRaise(simulatedAngle);
     }
 
-    function drawBoneSegment(p1, p2, color, lineWidth, w, h) {
-      if (!p1 || !p2 || (p1.visibility ?? 1) < 0.4 || (p2.visibility ?? 1) < 0.4) return;
-      canvasCtx.beginPath();
-      canvasCtx.moveTo(p1.x * w, p1.y * h);
-      canvasCtx.lineTo(p2.x * w, p2.y * h);
-      canvasCtx.strokeStyle = color;
-      canvasCtx.lineWidth = lineWidth;
-      canvasCtx.lineCap = 'round';
-      canvasCtx.stroke();
+    // =========================================================================
+    // 8. UI 渲染與匯出功能
+    // =========================================================================
+    function setAngleThreshold(deg) {
+      appSettings.angleThreshold = Number(deg);
+      saveSettingsToLocal();
+      document.querySelectorAll(".seg-btn").forEach((btn) => {
+        btn.classList.toggle("active", Number(btn.dataset.threshold) === Number(deg));
+      });
+      showToast(`已調整抬腿靈敏度門檻為 ${deg}°`);
     }
 
-    function drawJointPoint(pt, color, radius, w, h) {
-      if (!pt || (pt.visibility ?? 1) < 0.4) return;
-      canvasCtx.beginPath();
-      canvasCtx.arc(pt.x * w, pt.y * h, radius, 0, 2 * Math.PI);
-      canvasCtx.fillStyle = color;
-      canvasCtx.fill();
-      canvasCtx.lineWidth = 3;
-      canvasCtx.strokeStyle = '#1C1917';
-      canvasCtx.stroke();
+    function saveDailyGoal() {
+      const val = Math.max(1, Math.min(200, Number(document.getElementById("dailyGoalInput").value) || 10));
+      appSettings.dailyGoal = val;
+      document.getElementById("dailyGoalInput").value = val;
+      saveSettingsToLocal();
+      renderDashboardAndTable();
+      showToast(`🎯 每日目標次數已設為 ${val} 下`);
     }
 
-    function drawUnmirroredAngleTag(pt, text, isRaised, w, h) {
-      if (!pt || (pt.visibility ?? 1) < 0.45) return;
-      const x = pt.x * w;
-      const y = pt.y * h - 18;
-
-      canvasCtx.save();
-      canvasCtx.translate(x, y);
-      canvasCtx.scale(-1, 1);
-
-      canvasCtx.font = 'bold 18px "Noto Sans TC", sans-serif';
-      const metrics = canvasCtx.measureText(text);
-      const padX = 10;
-      const boxW = metrics.width + padX * 2;
-      const boxH = 30;
-
-      canvasCtx.fillStyle = isRaised ? 'rgba(22, 101, 52, 0.92)' : 'rgba(28, 25, 23, 0.8)';
-      canvasCtx.beginPath();
-      canvasCtx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 10);
-      canvasCtx.fill();
-
-      canvasCtx.fillStyle = isRaised ? '#86EFAC' : '#FFFFFF';
-      canvasCtx.textAlign = 'center';
-      canvasCtx.textBaseline = 'middle';
-      canvasCtx.fillText(text, 0, 1);
-      canvasCtx.restore();
-    }
-
-    function updateLivePostureBar() {
-      const leftLabel = document.getElementById('leftLegStateLabel');
-      const rightLabel = document.getElementById('rightLegStateLabel');
-
-      leftLabel.textContent = legTracker.left.state === 'COUNTED_WAIT_LOWER'
-        ? `左腳：✅ 已達標 (${legTracker.left.currentAngle}°) 請放下`
-        : `左腳：待命中 (${legTracker.left.currentAngle}°)`;
-      leftLabel.className = legTracker.left.isRaised ? 'text-green-400 font-black' : 'text-orange-300';
-
-      rightLabel.textContent = legTracker.right.state === 'COUNTED_WAIT_LOWER'
-        ? `右腳：✅ 已達標 (${legTracker.right.currentAngle}°) 請放下`
-        : `右腳：待命中 (${legTracker.right.currentAngle}°)`;
-      rightLabel.className = legTracker.right.isRaised ? 'text-green-400 font-black' : 'text-sky-300';
-    }
-
-    /**
-     * 手動模擬抬腿（無鏡頭測試用：依據當前門檻產生合理抬腿高度角度並忠實寫入）
-     */
-    function simulateLegRaise(side) {
-      const baseDeg = SENSITIVITY_PRESETS[currentSensitivityIdx].liftAngleDeg;
-      const simulatedPeakAngle = baseDeg + Math.floor(Math.random() * 14) + 3;
-      recordLegRaiseAutoSave(side, simulatedPeakAngle);
-    }
-
-    /**
-     * ============================================================================
-     * 7. 介面渲染（僅顯示真實紀錄，絕不顯示假資料或空白日期列）
-     * ============================================================================
-     */
-    function formatDuration(totalSec) {
-      const mins = Math.floor(totalSec / 60);
-      const secs = totalSec % 60;
-      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    }
-
-    function refreshAllUI() {
+    function renderDashboardAndTable() {
       const todayKey = getTodayDateKey();
-      const todayRec = getRecordForDate(todayKey);
-      const goal = getDailyGoal();
+      const todayRec = rehabRecords[todayKey];
+      const goal = Number(appSettings.dailyGoal) || 10;
 
-      // 更新日期與目標顯示
-      document.getElementById('activeDateKeyBadge').textContent = `${todayKey} (${getChineseWeekday(todayKey)})`;
-      document.getElementById('dailyGoalText').textContent = `${goal} 次`;
+      const count = todayRec ? todayRec.count : 0;
+      const avgAngle = todayRec && todayRec.avgAngle > 0 ? todayRec.avgAngle : "--";
+      const pct = Math.min(100, Math.round((count / goal) * 100));
 
-      // 更新五大數據卡片
-      document.getElementById('todayTotalRatio').textContent = `${todayRec.totalCount} / ${goal}`;
-      document.getElementById('todayAvgAngle').textContent = todayRec.avgAngle !== null ? `${todayRec.avgAngle}°` : '--';
-      document.getElementById('todayLeftCount').textContent = todayRec.leftCount;
-      document.getElementById('todayRightCount').textContent = todayRec.rightCount;
-      document.getElementById('todayLastTimeText').textContent = todayRec.updatedAt || '--:--:--';
-      document.getElementById('todayDurationSubText').textContent = `累計 ${formatDuration(todayRec.durationSeconds || 0)}`;
+      document.getElementById("todayCountVal").textContent = count;
+      document.getElementById("todayAvgAngleVal").textContent = avgAngle;
+      document.getElementById("goalProgressText").textContent = `${count} / ${goal} 下 (${pct}%)`;
+      document.getElementById("goalProgressFill").style.width = `${pct}%`;
+      document.getElementById("expandedCountBadge").textContent = `今日完成：${count} / ${goal} 下`;
 
-      // 更新儲存狀態標籤
-      const saveBadge = document.getElementById('autoSaveBadge');
-      if (todayRec.totalCount === 0) {
-        saveBadge.textContent = '⏳ 尚無今日運動紀錄';
-        saveBadge.className = 'px-3 py-1 rounded-xl bg-stone-100 text-stone-700 font-bold text-sm sm:text-base';
-      }
-
-      // 更新進度條
-      const pct = Math.min(100, Math.round((todayRec.totalCount / goal) * 100));
-      document.getElementById('progressPercentText').textContent = `${pct}%`;
-      document.getElementById('progressBarFill').style.width = `${pct}%`;
-
-      const goalStatusEl = document.getElementById('goalStatusText');
-      if (todayRec.totalCount >= goal) {
-        goalStatusEl.textContent = '🎉 今日目標已達成！太棒了！';
-        goalStatusEl.className = 'text-lg sm:text-xl font-black text-emeraldMain';
+      const goalBadge = document.getElementById("todayGoalBadge");
+      if (count >= goal) {
+        goalBadge.className = "status-badge badge-done";
+        goalBadge.textContent = "🎉 今日已達標！";
+      } else if (count > 0) {
+        goalBadge.className = "status-badge badge-warn";
+        goalBadge.textContent = `💪 還差 ${goal - count} 下達標`;
       } else {
-        const remain = goal - todayRec.totalCount;
-        goalStatusEl.textContent = `距離目標還差 ${remain} 次，加油！`;
-        goalStatusEl.className = 'text-lg sm:text-xl font-black text-orangeWarm';
+        goalBadge.className = "status-badge badge-local-only";
+        goalBadge.textContent = "今日尚未開始";
       }
 
-      // 渲染真實復健紀錄表
-      renderRealHistoryTable(todayKey, goal);
-    }
-
-    function renderRealHistoryTable(todayKey, goal) {
-      const allRecords = loadAllRecords();
-
-      // 嚴格過濾：僅保留實際完成次數 > 0 的真實運動日期，絕不顯示未做或空日期
-      const validDates = Object.keys(allRecords)
-        .filter((k) => allRecords[k] && Number(allRecords[k].totalCount) > 0)
+      const container = document.getElementById("recordsContainer");
+      const validDates = Object.keys(rehabRecords)
+        .filter((k) => rehabRecords[k] && rehabRecords[k].count > 0)
         .sort((a, b) => b.localeCompare(a));
 
-      // 控制當日空狀態提示橫幅
-      const todayHasRecord = validDates.includes(todayKey);
-      const todayEmptyBanner = document.getElementById('todayEmptyStateBanner');
-      if (todayHasRecord) {
-        todayEmptyBanner.classList.add('hidden');
-      } else {
-        todayEmptyBanner.classList.remove('hidden');
-      }
-
-      const tableWrapper = document.getElementById('historyTableWrapper');
-      const allEmptyBox = document.getElementById('allHistoryEmptyState');
-      const tbody = document.getElementById('historyTableBody');
-      tbody.innerHTML = '';
-
       if (validDates.length === 0) {
-        tableWrapper.classList.add('hidden');
-        allEmptyBox.classList.remove('hidden');
+        container.innerHTML = `
+          <div class="empty-state">
+            📋 目前尚無任何復健紀錄（今日尚未進行復健運動，開始抬腿後將自動忠實寫入紀錄，絕無假資料）。
+          </div>
+        `;
         return;
       }
 
-      tableWrapper.classList.remove('hidden');
-      allEmptyBox.classList.add('hidden');
+      let rowsHtml = "";
+      validDates.forEach((dKey) => {
+        const r = rehabRecords[dKey];
+        const isToday = dKey === todayKey;
+        const reached = r.count >= (r.goal || goal);
+        const cloudBadge = r.syncedToCloud
+          ? `<span class="status-badge badge-cloud-ok">☁️ 已同步 Firebase</span>`
+          : `<span class="status-badge badge-local-only">💾 僅本機儲存</span>`;
+        const lineBadge = r.lineNotified
+          ? `<span class="status-badge badge-done">✅ 已通知家屬</span>`
+          : `<span style="color:#6B7280; font-size:0.95rem;">尚未推播</span>`;
 
-      validDates.forEach((dateKey) => {
-        const rec = allRecords[dateKey];
-        const isToday = dateKey === todayKey;
-        const isGoalMet = rec.totalCount >= goal;
-        const avgDeg = computeAverageAngle(rec.angles, rec.avgAngle);
-        const avgDegDisplay = avgDeg !== null ? `${avgDeg}°` : '--';
-
-        const tr = document.createElement('tr');
-        tr.className = isToday ? 'bg-emeraldSoft/40' : 'hover:bg-stone-50';
-
-        tr.innerHTML = `
-          <td class="py-4 px-4">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span>${dateKey}</span>
-              <span class="text-sm text-stone-500">(${getChineseWeekday(dateKey)})</span>
-              ${isToday ? '<span class="px-2.5 py-0.5 rounded-lg bg-emeraldDeep text-white text-xs font-black">今日</span>' : ''}
-            </div>
-          </td>
-          <td class="py-4 px-4 text-2xl font-black text-inkDark">
-            ${rec.totalCount} <span class="text-base font-bold text-stone-500">/ ${goal} 次</span>
-          </td>
-          <td class="py-4 px-4 text-base sm:text-lg">
-            <span class="text-orangeWarm">左 ${rec.leftCount}</span> / <span class="text-sky-700">右 ${rec.rightCount}</span>
-          </td>
-          <td class="py-4 px-4">
-            <span class="px-3 py-1 rounded-xl bg-purple-100 text-purple-900 font-black text-lg sm:text-xl">
-              ${avgDegDisplay}
-            </span>
-          </td>
-          <td class="py-4 px-4 text-stone-600 text-base sm:text-lg">
-            ${rec.updatedAt || '--:--:--'}
-          </td>
-          <td class="py-4 px-4">
-            ${
-              isGoalMet
-                ? '<span class="inline-flex items-center px-3 py-1 rounded-xl bg-emerald-100 text-emeraldDeep text-base font-black">✅ 已達標</span>'
-                : '<span class="inline-flex items-center px-3 py-1 rounded-xl bg-stone-100 text-stone-600 text-base font-bold">進行中</span>'
-            }
-          </td>
+        rowsHtml += `
+          <tr class="${isToday ? "today-row" : ""}">
+            <td>${r.date} ${isToday ? "<strong>（今日）</strong>" : ""}</td>
+            <td style="font-size:1.25rem; font-weight:900; color:var(--primary-teal-dark);">${r.count} 下</td>
+            <td style="font-size:1.2rem; font-weight:900; color:#1D4ED8;">${r.avgAngle}°</td>
+            <td>${r.goal || goal} 下</td>
+            <td>${reached ? '<span class="status-badge badge-done">🎉 達成目標</span>' : '<span class="status-badge badge-warn">進行中</span>'}</td>
+            <td>${cloudBadge}</td>
+            <td>${lineBadge}</td>
+          </tr>
         `;
-        tbody.appendChild(tr);
       });
+
+      container.innerHTML = `
+        <div class="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th>復健日期</th>
+                <th>完成總次數</th>
+                <th>平均抬腿高度</th>
+                <th>當日目標</th>
+                <th>達標狀態</th>
+                <th>雲端同步狀態</th>
+                <th>LINE 家屬報表</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `;
     }
 
-    /**
-     * 清除資料確認視窗控制
-     */
-    function openClearConfirmModal() {
-      document.getElementById('confirmModal').classList.remove('hidden');
-    }
+    function exportRecordsCSV() {
+      const validDates = Object.keys(rehabRecords)
+        .filter((k) => rehabRecords[k] && rehabRecords[k].count > 0)
+        .sort((a, b) => b.localeCompare(a));
 
-    function closeClearConfirmModal() {
-      document.getElementById('confirmModal').classList.add('hidden');
-    }
-
-    function confirmClearAllData() {
-      localStorage.removeItem(STORAGE_KEY_RECORDS);
-      closeClearConfirmModal();
-      const saveBadge = document.getElementById('autoSaveBadge');
-      saveBadge.textContent = '🗑️ 已清除所有紀錄';
-      saveBadge.className = 'px-3 py-1 rounded-xl bg-stone-100 text-stone-700 font-bold text-sm sm:text-base';
-      refreshAllUI();
-    }
-
-    /**
-     * ============================================================================
-     * 8. 每秒即時時鐘、運動計時與視窗切換自動日期同步
-     * ============================================================================
-     */
-    function updateClockDisplay() {
-      const dateKey = getTodayDateKey();
-      const timeStr = getCurrentTimeString();
-      const weekday = getChineseWeekday(dateKey);
-      const simTag = simulatedDayOffset !== 0 ? ` [模擬+${simulatedDayOffset}日]` : '';
-      document.getElementById('liveDateTimeDisplay').textContent = `${dateKey} (${weekday}) ${timeStr}${simTag}`;
-    }
-
-    setInterval(() => {
-      checkDateRolloverAndSync();
-      updateClockDisplay();
-
-      // 僅當鏡頭開啟且今日已有真實抬腿紀錄時，才累計該日運動秒數（避免未運動卻產生紀錄）
-      if (isCameraRunning) {
-        const currentDateKey = getTodayDateKey();
-        const all = loadAllRecords();
-        if (all[currentDateKey] && all[currentDateKey].totalCount > 0) {
-          all[currentDateKey].durationSeconds = (all[currentDateKey].durationSeconds || 0) + 1;
-          saveAllRecords(all);
-          document.getElementById('todayDurationSubText').textContent = `累計 ${formatDuration(all[currentDateKey].durationSeconds)}`;
-        }
+      if (validDates.length === 0) {
+        showToast("⚠️ 目前沒有真實復健紀錄可匯出！");
+        return;
       }
-    }, 1000);
 
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        checkDateRolloverAndSync();
-        updateClockDisplay();
-        refreshAllUI();
-      }
-    });
+      const headers = ["復健日期", "完成次數", "平均抬腿高度(度)", "當日目標次數", "是否達標", "是否已同步Firebase", "是否已通知家屬"];
+      const lines = [headers.join(",")];
 
-    window.addEventListener('focus', () => {
-      checkDateRolloverAndSync();
-      updateClockDisplay();
-      refreshAllUI();
-    });
+      validDates.forEach((dKey) => {
+        const r = rehabRecords[dKey];
+        lines.push([
+          r.date,
+          r.count,
+          r.avgAngle,
+          r.goal || appSettings.dailyGoal,
+          r.count >= (r.goal || appSettings.dailyGoal) ? "是" : "否",
+          r.syncedToCloud ? "是" : "否",
+          r.lineNotified ? "是" : "否"
+        ].join(","));
+      });
 
-    window.addEventListener('DOMContentLoaded', () => {
-      lastKnownDateKey = getTodayDateKey();
-      initLineTokenUI();
-      updateClockDisplay();
-      refreshAllUI();
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `銀髮復健真實紀錄_${getTodayDateKey()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("📥 已匯出 CSV 復健報表！");
+    }
+
+    function clearAllRecords() {
+      if (!confirm("確定要清空本機所有復健紀錄嗎？（不會刪除已上傳至 Firebase 的資料）")) return;
+      rehabRecords = {};
+      saveRecordsToLocal();
+      renderDashboardAndTable();
+      showToast("🗑️ 已清空本機復健紀錄");
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById("toastBox");
+      box.textContent = msg;
+      box.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.remove("show");
+      }, 3400);
+    }
+
+    // =========================================================================
+    // 9. 初始化與跨日監聽
+    // =========================================================================
+    window.addEventListener("DOMContentLoaded", async () => {
+      loadLocalData();
+
+      document.getElementById("dailyGoalInput").value = appSettings.dailyGoal;
+      document.getElementById("lineTokenInput").value = appSettings.lineToken;
+      document.getElementById("elderNameInput").value = appSettings.elderName;
+      document.getElementById("firebaseUrlInput").value = appSettings.firebaseUrl;
+      document.getElementById("firebasePrefixInput").value = appSettings.firebasePrefix;
+      document.getElementById("voiceToggleBtn").textContent = appSettings.voiceEnabled
+        ? "🔊 語音鼓勵：開啟"
+        : "🔇 語音鼓勵：靜音";
+
+      document.querySelectorAll(".seg-btn").forEach((btn) => {
+        btn.classList.toggle("active", Number(btn.dataset.threshold) === Number(appSettings.angleThreshold));
+      });
+
+      checkDateRollover("init");
+      renderDashboardAndTable();
+
+      setInterval(() => checkDateRollover("interval"), 1000);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) checkDateRollover("visibility");
+      });
+      window.addEventListener("focus", () => checkDateRollover("focus"));
+
+      await initFirebaseAndSync(false);
     });
   </script>
 </body>
