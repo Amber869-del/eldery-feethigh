@@ -15,6 +15,9 @@
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
 
+  <!-- Chart.js 互動式趨勢曲線圖 -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+
   <!-- Firebase v10 Compat SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -174,6 +177,10 @@
       border-radius: 22px;
       padding: 20px;
       box-shadow: var(--shadow-card);
+    }
+
+    .section-space {
+      margin-bottom: 22px;
     }
 
     .card-header {
@@ -434,6 +441,12 @@
       border: 2px solid #D1D5DB;
     }
 
+    .btn-outline.active-filter {
+      background: var(--primary-teal);
+      color: #FFFFFF;
+      border-color: var(--primary-teal-dark);
+    }
+
     .btn-sm {
       padding: 10px 14px;
       font-size: 1rem;
@@ -639,6 +652,14 @@
       margin-top: 8px;
       overflow-x: auto;
       line-height: 1.4;
+    }
+
+    /* 趨勢曲線圖容器 */
+    .chart-canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 340px;
+      padding: 8px 4px;
     }
 
     .table-responsive {
@@ -909,7 +930,7 @@
     </div>
 
     <!-- 每日真實復健紀錄表 -->
-    <section class="card">
+    <section class="card section-space">
       <div class="card-header">
         <h2 class="card-title">📅 每日真實復健紀錄表（僅記錄實際有運動之日期）</h2>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -919,6 +940,30 @@
       </div>
 
       <div id="recordsContainer"></div>
+    </section>
+
+    <!-- 復健進度與肌力趨勢曲線圖 -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">📈 復健進度與平均抬腿高度趨勢曲線圖</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-outline btn-sm active-filter" data-range="7" onclick="setChartRange(7)">最近 7 日</button>
+          <button class="btn-outline btn-sm" data-range="14" onclick="setChartRange(14)">最近 14 日</button>
+          <button class="btn-outline btn-sm" data-range="0" onclick="setChartRange(0)">全部紀錄</button>
+        </div>
+      </div>
+
+      <div id="trendChartEmpty" class="empty-state">
+        📉 尚無實際運動紀錄可繪製曲線圖，長輩開始抬腿後將自動繪製每日次數與抬腿角度變化曲線！
+      </div>
+
+      <div id="trendChartWrap" class="chart-canvas-wrap" style="display:none;">
+        <canvas id="rehabTrendChart"></canvas>
+      </div>
+
+      <p class="helper-note">
+        📊 曲線圖說明：<strong>藍綠色實線</strong>代表每日完成次數（下），<strong>寶藍色虛線</strong>代表當日平均抬腿高度（°），可清楚觀察長輩下肢肌耐力與關節活動度的進步趨勢。
+      </p>
     </section>
   </div>
 
@@ -970,6 +1015,10 @@
     let firebaseApp = null;
     let firebaseDb = null;
     let isFirebaseConnected = false;
+
+    // 趨勢曲線圖變數
+    let trendChartInstance = null;
+    let chartRangeLimit = 7;
 
     // =========================================================================
     // 1.5 鏡頭視窗放大／縮小切換功能
@@ -1773,7 +1822,183 @@
     }
 
     // =========================================================================
-    // 8. UI 渲染與匯出功能
+    // 8. 互動式復健趨勢曲線圖引擎（嚴格基於真實紀錄繪製）
+    // =========================================================================
+    function setChartRange(daysLimit) {
+      chartRangeLimit = Number(daysLimit);
+      document.querySelectorAll("[data-range]").forEach((btn) => {
+        btn.classList.toggle("active-filter", Number(btn.dataset.range) === chartRangeLimit);
+      });
+      renderTrendChart();
+    }
+
+    function renderTrendChart() {
+      const emptyEl = document.getElementById("trendChartEmpty");
+      const wrapEl = document.getElementById("trendChartWrap");
+
+      // 依日期由舊到新排序，僅取真正有運動 (count > 0) 的日期
+      let chronologicalDates = Object.keys(rehabRecords)
+        .filter((k) => rehabRecords[k] && rehabRecords[k].count > 0)
+        .sort((a, b) => a.localeCompare(b));
+
+      if (chronologicalDates.length === 0) {
+        emptyEl.style.display = "block";
+        wrapEl.style.display = "none";
+        if (trendChartInstance) {
+          trendChartInstance.destroy();
+          trendChartInstance = null;
+        }
+        return;
+      }
+
+      if (chartRangeLimit > 0 && chronologicalDates.length > chartRangeLimit) {
+        chronologicalDates = chronologicalDates.slice(-chartRangeLimit);
+      }
+
+      emptyEl.style.display = "none";
+      wrapEl.style.display = "block";
+
+      const labels = chronologicalDates.map((d) => d.slice(5)); // 顯示 MM-DD 更清晰
+      const countsData = chronologicalDates.map((d) => rehabRecords[d].count);
+      const avgAnglesData = chronologicalDates.map((d) => rehabRecords[d].avgAngle);
+
+      const ctx = document.getElementById("rehabTrendChart").getContext("2d");
+
+      if (trendChartInstance) {
+        trendChartInstance.data.labels = labels;
+        trendChartInstance.data.datasets[0].data = countsData;
+        trendChartInstance.data.datasets[1].data = avgAnglesData;
+        trendChartInstance.update();
+        return;
+      }
+
+      trendChartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: labels,
+          datasets: [
+            {
+              label: "每日完成次數（下）",
+              data: countsData,
+              borderColor: "#0F766E",
+              backgroundColor: "rgba(15, 118, 110, 0.14)",
+              borderWidth: 4,
+              pointRadius: 7,
+              pointHoverRadius: 9,
+              pointBackgroundColor: "#0F766E",
+              pointBorderColor: "#FFFFFF",
+              pointBorderWidth: 2,
+              tension: 0.3,
+              fill: true,
+              yAxisID: "yCount"
+            },
+            {
+              label: "平均抬腿高度（°）",
+              data: avgAnglesData,
+              borderColor: "#1D4ED8",
+              backgroundColor: "rgba(29, 78, 216, 0.10)",
+              borderWidth: 4,
+              borderDash: [6, 4],
+              pointRadius: 7,
+              pointHoverRadius: 9,
+              pointBackgroundColor: "#1D4ED8",
+              pointBorderColor: "#FFFFFF",
+              pointBorderWidth: 2,
+              tension: 0.3,
+              fill: false,
+              yAxisID: "yAngle"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: "index",
+            intersect: false
+          },
+          plugins: {
+            legend: {
+              labels: {
+                font: {
+                  family: "'Noto Sans TC', sans-serif",
+                  size: 15,
+                  weight: "bold"
+                },
+                color: "#1F2937",
+                padding: 16
+              }
+            },
+            tooltip: {
+              backgroundColor: "rgba(17, 24, 39, 0.92)",
+              titleFont: { family: "'Noto Sans TC', sans-serif", size: 16, weight: "bold" },
+              bodyFont: { family: "'Noto Sans TC', sans-serif", size: 15 },
+              padding: 12,
+              callbacks: {
+                title: (items) => {
+                  const idx = items[0].dataIndex;
+                  return `復健日期：${chronologicalDates[idx]}`;
+                },
+                label: (context) => {
+                  const val = context.parsed.y;
+                  return context.datasetIndex === 0
+                    ? ` 完成次數：${val} 下`
+                    : ` 平均抬腿高度：${val}°`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              ticks: {
+                font: { family: "'Noto Sans TC', sans-serif", size: 14, weight: "bold" },
+                color: "#374151"
+              },
+              grid: { display: false }
+            },
+            yCount: {
+              type: "linear",
+              position: "left",
+              beginAtZero: true,
+              suggestedMax: 15,
+              title: {
+                display: true,
+                text: "完成次數（下）",
+                color: "#0F766E",
+                font: { family: "'Noto Sans TC', sans-serif", size: 14, weight: "bold" }
+              },
+              ticks: {
+                stepSize: 2,
+                color: "#0F766E",
+                font: { family: "'Noto Sans TC', sans-serif", size: 13, weight: "bold" }
+              }
+            },
+            yAngle: {
+              type: "linear",
+              position: "right",
+              beginAtZero: true,
+              suggestedMax: 60,
+              title: {
+                display: true,
+                text: "平均抬腿高度（°）",
+                color: "#1D4ED8",
+                font: { family: "'Noto Sans TC', sans-serif", size: 14, weight: "bold" }
+              },
+              ticks: {
+                color: "#1D4ED8",
+                font: { family: "'Noto Sans TC', sans-serif", size: 13, weight: "bold" }
+              },
+              grid: {
+                drawOnChartArea: false
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 9. UI 渲染與匯出功能
     // =========================================================================
     function setAngleThreshold(deg) {
       appSettings.angleThreshold = Number(deg);
@@ -1831,52 +2056,54 @@
             📋 目前尚無任何復健紀錄（今日尚未進行復健運動，開始抬腿後將自動忠實寫入紀錄，絕無假資料）。
           </div>
         `;
-        return;
+      } else {
+        let rowsHtml = "";
+        validDates.forEach((dKey) => {
+          const r = rehabRecords[dKey];
+          const isToday = dKey === todayKey;
+          const reached = r.count >= (r.goal || goal);
+          const cloudBadge = r.syncedToCloud
+            ? `<span class="status-badge badge-cloud-ok">☁️ 已同步 Firebase</span>`
+            : `<span class="status-badge badge-local-only">💾 僅本機儲存</span>`;
+          const lineBadge = r.lineNotified
+            ? `<span class="status-badge badge-done">✅ 已通知家屬</span>`
+            : `<span style="color:#6B7280; font-size:0.95rem;">尚未推播</span>`;
+
+          rowsHtml += `
+            <tr class="${isToday ? "today-row" : ""}">
+              <td>${r.date} ${isToday ? "<strong>（今日）</strong>" : ""}</td>
+              <td style="font-size:1.25rem; font-weight:900; color:var(--primary-teal-dark);">${r.count} 下</td>
+              <td style="font-size:1.2rem; font-weight:900; color:#1D4ED8;">${r.avgAngle}°</td>
+              <td>${r.goal || goal} 下</td>
+              <td>${reached ? '<span class="status-badge badge-done">🎉 達成目標</span>' : '<span class="status-badge badge-warn">進行中</span>'}</td>
+              <td>${cloudBadge}</td>
+              <td>${lineBadge}</td>
+            </tr>
+          `;
+        });
+
+        container.innerHTML = `
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>復健日期</th>
+                  <th>完成總次數</th>
+                  <th>平均抬腿高度</th>
+                  <th>當日目標</th>
+                  <th>達標狀態</th>
+                  <th>雲端同步狀態</th>
+                  <th>LINE 家屬報表</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
       }
 
-      let rowsHtml = "";
-      validDates.forEach((dKey) => {
-        const r = rehabRecords[dKey];
-        const isToday = dKey === todayKey;
-        const reached = r.count >= (r.goal || goal);
-        const cloudBadge = r.syncedToCloud
-          ? `<span class="status-badge badge-cloud-ok">☁️ 已同步 Firebase</span>`
-          : `<span class="status-badge badge-local-only">💾 僅本機儲存</span>`;
-        const lineBadge = r.lineNotified
-          ? `<span class="status-badge badge-done">✅ 已通知家屬</span>`
-          : `<span style="color:#6B7280; font-size:0.95rem;">尚未推播</span>`;
-
-        rowsHtml += `
-          <tr class="${isToday ? "today-row" : ""}">
-            <td>${r.date} ${isToday ? "<strong>（今日）</strong>" : ""}</td>
-            <td style="font-size:1.25rem; font-weight:900; color:var(--primary-teal-dark);">${r.count} 下</td>
-            <td style="font-size:1.2rem; font-weight:900; color:#1D4ED8;">${r.avgAngle}°</td>
-            <td>${r.goal || goal} 下</td>
-            <td>${reached ? '<span class="status-badge badge-done">🎉 達成目標</span>' : '<span class="status-badge badge-warn">進行中</span>'}</td>
-            <td>${cloudBadge}</td>
-            <td>${lineBadge}</td>
-          </tr>
-        `;
-      });
-
-      container.innerHTML = `
-        <div class="table-responsive">
-          <table>
-            <thead>
-              <tr>
-                <th>復健日期</th>
-                <th>完成總次數</th>
-                <th>平均抬腿高度</th>
-                <th>當日目標</th>
-                <th>達標狀態</th>
-                <th>雲端同步狀態</th>
-                <th>LINE 家屬報表</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
-      `;
+      // 同步更新下方復健趨勢曲線圖
+      renderTrendChart();
     }
 
     function exportRecordsCSV() {
@@ -1935,7 +2162,7 @@
     }
 
     // =========================================================================
-    // 9. 初始化與跨日監聽
+    // 10. 初始化與跨日監聽
     // =========================================================================
     window.addEventListener("DOMContentLoaded", async () => {
       loadLocalData();
